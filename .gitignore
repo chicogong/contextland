@@ -1,0 +1,14 @@
+node_modules/
+packages/cli/dist/
+packages/cli/skills/
+packages/cli/schemas/
+packages/cli/templates/
+packages/cli/LICENSE
+packages/cli/README*.md
+*.tgz
+.DS_Store
+.env*
+.npmrc
+.contextland/
+storage/
+coverage/

@@ -1,0 +1,48 @@
+{
+  "name": "contextland",
+  "version": "0.1.0",
+  "description": "User-owned knowledge for people and AI agents, with Git history and bring-your-own storage.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "bin": {
+    "contextland": "bin/contextland.js"
+  },
+  "files": [
+    "bin/",
+    "dist/",
+    "schemas/",
+    "skills/",
+    "templates/",
+    "README.zh-CN.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=24"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/chicogong/contextland.git",
+    "directory": "packages/cli"
+  },
+  "homepage": "https://github.com/chicogong/contextland#readme",
+  "bugs": {
+    "url": "https://github.com/chicogong/contextland/issues"
+  },
+  "keywords": [
+    "knowledge-management",
+    "agent-skills",
+    "git",
+    "local-first",
+    "byos"
+  ],
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  },
+  "dependencies": {
+    "commander": "15.1.0",
+    "proper-lockfile": "4.1.2",
+    "yaml": "2.9.1",
+    "zod": "4.6.7"
+  }
+}

@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 100" width="72" height="75" role="img" aria-label="ContextLand">
+  <path fill="#396d59" d="m4 64 44 24 44-24v10L48 98 4 74z"/>
+  <path fill="#73a98a" d="m4 42 44 24 44-24v10L48 76 4 52z"/>
+  <path fill="#b6e7b5" stroke="#26463a" stroke-width="2.5" stroke-linejoin="round" d="M48 3 92 27 48 51 4 27z"/>
+  <path fill="none" stroke="#537f66" stroke-width="1.8" d="m26 15 44 24m0-24L26 39"/>
+  <circle fill="#22453a" cx="48" cy="27" r="3.6"/>
+</svg>
