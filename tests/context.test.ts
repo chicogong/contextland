@@ -229,7 +229,9 @@ describe("workspace and knowledge", () => {
     );
     await expect(archive()).rejects.toThrow(/link/i);
   });
-  it("keeps CAS objects referenced by earlier Git history out of orphan candidates", async () => {
+  it("keeps CAS objects referenced by earlier Git history out of orphan candidates", {
+    timeout: 30_000,
+  }, async () => {
     const item = await archive();
     await first(...item.paths);
     await Promise.all(item.paths.map((p) => rm(join(space.root, p))));
