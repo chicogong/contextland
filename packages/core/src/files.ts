@@ -72,7 +72,9 @@ export async function readText(file: string) {
   const handle = await regular(file);
   try {
     if ((await handle.stat()).size > textLimit) throw new Error("Knowledge text exceeds 4 MiB.");
-    return await handle.readFile("utf8");
+    const bytes = await handle.readFile();
+    if (bytes.includes(0)) throw new Error("Expected UTF-8 knowledge text.");
+    return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
   } finally {
     await handle.close();
   }

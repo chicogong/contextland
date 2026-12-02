@@ -80,7 +80,11 @@ export function markdown(text: string) {
   const normalized = text.replace(/^\uFEFF/, "").replace(/\r\n/g, "\n");
   if (!normalized.startsWith("---\n")) return { meta: undefined, body: normalized };
   const match = /^---\n([\s\S]*?)\n---(?:\n|$)/.exec(normalized);
-  if (!match) throw new Error("Unclosed Markdown frontmatter.");
+  if (!match) {
+    if (/^(schema_version\s*:|id\s*:\s*["']?rec_)/m.test(normalized))
+      throw new Error("Unclosed Markdown frontmatter.");
+    return { meta: undefined, body: normalized };
+  }
   return { meta: yaml(match[1]), body: normalized.slice(match[0].length) };
 }
 export function renderRecord(meta: RecordMeta, body: string) {

@@ -34,7 +34,7 @@ export interface Space {
 }
 const preferences = z.strictObject({ storage: z.string().min(1) });
 const registration = z.strictObject({ root: z.string(), id: z.string(), name: z.string() });
-const ignores = "/.contextland/\n/storage/\n";
+const ignores = "/.contextland/\n/storage/\n.env\n.env.*\n.npmrc\n.DS_Store\n";
 const registry = () => resolve(process.env.CONTEXTLAND_HOME || join(homedir(), ".contextland"));
 export async function register(space: Space) {
   const base = await directory(registry());
@@ -70,6 +70,14 @@ export function checkStore(root: string, store: string) {
     throw new Error("Use workspace/storage or a separate original-files directory.");
   }
 }
+async function checkLocalState(root: string) {
+  if (
+    (await info(join(root, ".git"))) &&
+    git(root, ["ls-files", "-z", "--", ".contextland", "storage"])
+  ) {
+    throw new Error("Machine-local settings and original storage must be outside the Git index.");
+  }
+}
 export async function openSpace(target?: string): Promise<Space> {
   const explicit = target || process.env.CONTEXTLAND_WORKSPACE;
   let root = await realpath(resolve(explicit || "."));
@@ -78,6 +86,7 @@ export async function openSpace(target?: string): Promise<Space> {
       throw new Error("Workspace not found. Run init or specify --workspace.");
     root = dirname(root);
   }
+  await checkLocalState(root);
   const config = parseAs(
     workspaceSchema,
     yaml(await readText(await inside(root, "contextland.yaml"))),
@@ -100,7 +109,14 @@ export async function openSpace(target?: string): Promise<Space> {
 }
 export async function initSpace(target: string, kind: Template, assets: string, name?: string) {
   template.parse(kind);
+  if (
+    resolve(target)
+      .split(/[\\/]/)
+      .some((p) => [".git", ".contextland"].includes(p.toLowerCase()))
+  )
+    throw new Error("Choose a knowledge directory outside internal state.");
   const root = await directory(target);
+  await checkLocalState(root);
   const top = gitResult(root, ["rev-parse", "--show-toplevel"]);
   if (top.ok && (await realpath(top.out.trim())) !== root)
     throw new Error("Select the Git repository root or a separate folder.");

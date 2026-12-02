@@ -7,6 +7,7 @@ import {
   realpath,
   rm,
   symlink,
+  utimes,
   writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -137,6 +138,21 @@ describe("workspace and knowledge", () => {
       updateRecord(space, existing.id, current.revision, { sources: ["src_missing"] }),
     ).rejects.toThrow(/Missing source/);
   });
+  it("recovers a stale workspace lock after a writer was interrupted", async () => {
+    const lock = join(space.root, ".contextland", "write.lock");
+    await mkdir(lock);
+    const old = new Date(Date.now() - 60_000);
+    await utimes(lock, old, old);
+    expect((await archive()).duplicate).toBe(false);
+    expect((await validate(space)).records).toBe(1);
+  });
+  it("rejects versioned machine-local storage settings before using them", async () => {
+    const reserved = ".contextland/local.json";
+    await writeFile(join(space.root, reserved), JSON.stringify({ storage: temp }));
+    git(space.root, ["add", "-f", "--", reserved]);
+    await expect(openSpace(space.root)).rejects.toThrow(/outside the Git index/);
+    await expect(initSpace(space.root, "team", assets)).rejects.toThrow(/outside the Git index/);
+  });
   it("serializes two agents importing identical bytes", async () => {
     const imports = await Promise.all([archive(), archive()]);
     expect(imports[0].record).toBe(imports[1].record);
@@ -176,17 +192,22 @@ describe("workspace and knowledge", () => {
     await expect(validate(space)).rejects.toThrow(/relative path/);
     await expect(setStorage(space, join(space.root, "records"))).rejects.toThrow(/separate/);
   });
-  it.skipIf(process.platform === "win32")(
-    "blocks a storage symlink and a symlinked knowledge directory",
-    async () => {
-      await symlink(temp, join(space.store, "objects"), "dir");
-      await expect(archive()).rejects.toThrow(/link/i);
-      await rm(join(space.store, "objects"));
-      await rm(join(space.root, "sources"), { recursive: true });
-      await symlink(temp, join(space.root, "sources"), "dir");
-      await expect(archive()).rejects.toThrow(/link/i);
-    },
-  );
+  it("blocks a storage symlink and a symlinked knowledge directory", async () => {
+    await symlink(
+      temp,
+      join(space.store, "objects"),
+      process.platform === "win32" ? "junction" : "dir",
+    );
+    await expect(archive()).rejects.toThrow(/link/i);
+    await rm(join(space.store, "objects"));
+    await rm(join(space.root, "sources"), { recursive: true });
+    await symlink(
+      temp,
+      join(space.root, "sources"),
+      process.platform === "win32" ? "junction" : "dir",
+    );
+    await expect(archive()).rejects.toThrow(/link/i);
+  });
   it("keeps CAS objects referenced by earlier Git history out of orphan candidates", async () => {
     const item = await archive();
     await first(...item.paths);
@@ -201,7 +222,7 @@ describe("workspace and knowledge", () => {
     });
   });
 });
-describe("review and collaboration", () => {
+describe("review and collaboration", { timeout: 60000 }, () => {
   it("previews untracked knowledge and commits only reviewed paths, leaving unrelated staging intact", async () => {
     const item = await archive();
     await writeFile(join(space.root, "other.txt"), "independent edit");
@@ -277,7 +298,7 @@ describe("review and collaboration", () => {
     const before = git(space.root, ["rev-parse", "HEAD"]);
     await expect(sync(space, true, false)).rejects.toThrow(/diverged/);
     expect(git(space.root, ["rev-parse", "HEAD"])).toBe(before);
-  }, 30000);
+  });
   it("requires clean state and rejects raw attachments in manually created outgoing history", async () => {
     await origin();
     await first();

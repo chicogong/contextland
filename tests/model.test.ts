@@ -28,6 +28,10 @@ describe("open format", () => {
     expect(recordSchema.parse(parsed.meta).title).toBe("云雀\n决策");
     expect(parsed.body.trim()).toBe("证据\n\n细节");
   });
+  it("accepts a horizontal rule in ordinary notes and detects truncated managed notes", () => {
+    expect(markdown("---\n\nA note").body).toContain("A note");
+    expect(() => markdown("---\nschema_version: 1\nid: rec_lark")).toThrow(/Unclosed/);
+  });
   it("recognizes plain Markdown with independent frontmatter", () => {
     expect(parseEntry("研究/旧笔记.md", "---\ntitle: portable\n---\n# 旧笔记")).toMatchObject({
       kind: "markdown",

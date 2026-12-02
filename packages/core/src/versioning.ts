@@ -3,7 +3,7 @@ import { realpath, rm } from "node:fs/promises";
 import { isAbsolute, resolve } from "node:path";
 import { type Entry, integrity, kindOf, parseEntry, references, validate } from "./catalog.js";
 import { info, inside, locked, readText, secretCheck, textLimit } from "./files.js";
-import { git, gitResult, head } from "./git-process.js";
+import { git, gitAsync, gitResult, head } from "./git-process.js";
 import { parseAs, workspaceSchema, yaml } from "./model.js";
 import { openSpace, type Space } from "./workspace.js";
 
@@ -70,7 +70,7 @@ export async function diff(space: Space) {
   secretCheck(patch);
   return { changes: rows, patch };
 }
-function tree(space: Space, ref: string, remote: boolean, allowSensitive = true) {
+async function tree(space: Space, ref: string, remote: boolean, allowSensitive = true) {
   const entries: Entry[] = [];
   let marker = false;
   const files = git(space.root, ["ls-tree", "-r", "-l", "-z", ref]).split("\0").filter(Boolean);
@@ -82,7 +82,8 @@ function tree(space: Space, ref: string, remote: boolean, allowSensitive = true)
     if (!kind && !remote) continue;
     if (!kind || mode !== "100644" || type !== "blob" || Number(size) > textLimit)
       throw new Error(`Unsupported path, mode or size in Git snapshot: ${path}`);
-    const content = git(space.root, ["cat-file", "blob", oid]);
+    const content = await gitAsync(space.root, ["cat-file", "blob", oid]);
+    if (content.includes("\0")) throw new Error(`Expected UTF-8 knowledge text: ${path}`);
     secretCheck(content);
     if (path === "contextland.yaml") {
       const manifest = parseAs(workspaceSchema, yaml(content), path);
@@ -132,14 +133,14 @@ export async function commit(space: Space, paths: string[], message: string) {
       git(space.root, current ? ["read-tree", current] : ["read-tree", "--empty"], scratch);
       git(space.root, ["add", "--", ...list], scratch);
       const snapshot = git(space.root, ["write-tree"], scratch).trim();
-      await integrity(tree(space, snapshot, false), space.store);
+      await integrity(await tree(space, snapshot, false), space.store);
     } finally {
       await rm(scratch, { force: true });
     }
     if (head(space.root) !== current) throw new Error("Branch changed during review. Retry.");
     if (newPaths.length) git(space.root, ["add", "--intent-to-add", "--", ...newPaths]);
     try {
-      git(space.root, ["commit", "--only", "-m", message, "--", ...list]);
+      await gitAsync(space.root, ["commit", "--only", "-m", message, "--", ...list]);
     } catch (error) {
       // Remove only the intent entries we introduced. Preserve any subsequently staged contents.
       for (const path of newPaths)
@@ -198,10 +199,12 @@ export async function sync(space: Space, apply: boolean, allowSensitive: boolean
       throw new Error("Origin fetch and push destinations differ.");
     await validate(space);
     const dest = `refs/heads/${branch}`;
-    const advertised = git(space.root, ["ls-remote", "--heads", "origin", dest]).trim();
+    const advertised = (
+      await gitAsync(space.root, ["ls-remote", "--heads", "origin", dest])
+    ).trim();
     let remote: string | undefined;
     if (advertised) {
-      git(space.root, ["fetch", "--no-tags", "--no-recurse-submodules", "origin", dest]);
+      await gitAsync(space.root, ["fetch", "--no-tags", "--no-recurse-submodules", "origin", dest]);
       remote = git(space.root, ["rev-parse", "FETCH_HEAD"]).trim();
       if (!ancestor(space.root, local, remote) && !ancestor(space.root, remote, local))
         throw new Error("Branches diverged. Review and reconcile with Git before syncing.");
@@ -221,10 +224,10 @@ export async function sync(space: Space, apply: boolean, allowSensitive: boolean
         if (await info(await inside(space.root, path)))
           throw new Error(`Incoming path already exists locally: ${path}`);
       }
-      await integrity(tree(space, remote, true), space.store);
+      await integrity(await tree(space, remote, true), space.store);
       if (head(space.root) !== local || changes(space).length)
         throw new Error("Local state changed during sync.");
-      git(space.root, ["merge", "--ff-only", "--no-overwrite-ignore", remote]);
+      await gitAsync(space.root, ["merge", "--ff-only", "--no-overwrite-ignore", remote]);
       return { applied: true, direction: "download", branch, commit: head(space.root) };
     }
     if (remote === local) return { applied: true, direction: "up-to-date", branch, commit: local };
@@ -234,12 +237,15 @@ export async function sync(space: Space, apply: boolean, allowSensitive: boolean
       .split("\n");
     for (const rev of revisions) {
       secretCheck(git(space.root, ["show", "-s", "--format=%B", rev]));
-      tree(space, rev, true, allowSensitive);
+      await tree(space, rev, true, allowSensitive);
     }
     if (head(space.root) !== local || changes(space).length)
       throw new Error("Local state changed during sync.");
-    await integrity(tree(space, local, true, allowSensitive), (await openSpace(space.root)).store);
-    git(space.root, [
+    await integrity(
+      await tree(space, local, true, allowSensitive),
+      (await openSpace(space.root)).store,
+    );
+    await gitAsync(space.root, [
       "push",
       "--no-follow-tags",
       "--recurse-submodules=no",

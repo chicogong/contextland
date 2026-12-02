@@ -100,7 +100,9 @@ try {
     manifest.version,
   );
   const workspace = join(tmp, "knowledge");
-  call(["init", workspace, "--name", "Fictional Lark"]);
+  env.CONTEXTLAND_WORKSPACE = workspace;
+  call(["init", "--name", "Fictional Lark"]);
+  delete env.CONTEXTLAND_WORKSPACE;
   const op = (...args) => call(["--workspace", workspace, ...args]);
   const original = join(tmp, "fictional.txt");
   await writeFile(original, "合成资料：云雀在午后完成试听。\n");
@@ -122,6 +124,28 @@ try {
     assert.equal(call(["skill", "install", "--agent", agent, "--dest", dest]).installed, true);
     assert.equal(call(["skill", "install", "--agent", agent, "--dest", dest]).identical, true);
   }
+  const installedBin = join(prefix, "node_modules/contextland/bin/contextland.js");
+  const agentCall = (agent, args) =>
+    JSON.parse(
+      run(
+        process.execPath,
+        [installedBin, "--workspace", workspace, "--json", ...args],
+        join(tmp, agent),
+      ),
+    );
+  const decision = agentCall("codex", [
+    "record",
+    "add",
+    "--title",
+    "Synthetic handoff",
+    "--source",
+    note.source,
+    "--body",
+    "Verified by source.",
+  ]);
+  const recalled = agentCall("claude", ["search", "Synthetic handoff"])[0];
+  assert.equal(recalled.id, decision.id);
+  assert.equal(recalled.sources[0].id, note.source);
   assert.equal(call(["workspace", "list"])[0].name, "Fictional Lark");
   console.log(
     `Installed ${manifest.name}@${manifest.version}; verified CLI, original bytes, Chinese search, revision update, Git and both skill installs.`,

@@ -2,7 +2,7 @@ import { readdir, realpath } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
 import { catalog, type Entry, integrity, parseEntry, references } from "./catalog.js";
 import { atomic, info, inside, json, locked, secretCheck, sha256, uid } from "./files.js";
-import { git, head } from "./git-process.js";
+import { git } from "./git-process.js";
 import {
   entitySchema,
   parseAs,
@@ -235,8 +235,15 @@ export async function orphans(space: Space) {
       .map((e) => (e as Extract<Entry, { kind: "source" }>).meta.object_key),
   );
   const historical = new Set<string>();
-  if (head(space.root)) {
-    const rows = git(space.root, ["rev-list", "--objects", "--all", "--", "sources"]).split("\n");
+  {
+    const rows = git(space.root, [
+      "rev-list",
+      "--full-history",
+      "--objects",
+      "--all",
+      "--",
+      "sources",
+    ]).split("\n");
     for (const row of rows) {
       const pos = row.indexOf(" ");
       const path = row.slice(pos + 1);

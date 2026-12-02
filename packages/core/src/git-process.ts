@@ -1,5 +1,8 @@
-import { spawnSync } from "node:child_process";
-export function gitResult(root: string, args: string[], index?: string) {
+import { execFile, spawnSync } from "node:child_process";
+import { promisify } from "node:util";
+
+const execute = promisify(execFile);
+function settings(root: string, args: string[], index?: string) {
   const env = {
     ...process.env,
     GIT_TERMINAL_PROMPT: "0",
@@ -17,11 +20,14 @@ export function gitResult(root: string, args: string[], index?: string) {
   ])
     delete (env as NodeJS.ProcessEnv)[key];
   if (index) (env as NodeJS.ProcessEnv).GIT_INDEX_FILE = index;
-  const result = spawnSync(
-    "git",
-    ["-c", "color.ui=false", "-c", "core.quotepath=false", "-C", root, ...args],
-    { env, encoding: "utf8", maxBuffer: 32 * 1024 * 1024, windowsHide: true },
-  );
+  return {
+    argv: ["-c", "color.ui=false", "-c", "core.quotepath=false", "-C", root, ...args],
+    options: { env, encoding: "utf8" as const, maxBuffer: 32 * 1024 * 1024, windowsHide: true },
+  };
+}
+export function gitResult(root: string, args: string[], index?: string) {
+  const { argv, options } = settings(root, args, index);
+  const result = spawnSync("git", argv, options);
   if (result.error)
     throw new Error(
       "Could not run Git (" +
@@ -40,4 +46,15 @@ export function git(root: string, args: string[], index?: string) {
 }
 export function head(root: string) {
   return gitResult(root, ["rev-parse", "--verify", "HEAD"]).out.trim() || null;
+}
+
+export async function gitAsync(root: string, args: string[]) {
+  const { argv, options } = settings(root, args);
+  try {
+    return (await execute("git", argv, options)).stdout;
+  } catch {
+    throw new Error(
+      `Git ${args[0]} failed. Check repository state, Git identity and remote access.`,
+    );
+  }
 }
