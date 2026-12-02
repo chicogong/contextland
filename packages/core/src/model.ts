@@ -3,7 +3,7 @@ import { z } from "zod";
 
 export const template = z.enum(["personal", "family", "team"]);
 export const sensitivity = z.enum(["public", "internal", "private", "restricted"]);
-const label = z.string().trim().min(1).max(300);
+const label = z.string().trim().min(1).max(300).regex(/\S/);
 const day = z.iso.date();
 const id = (prefix: string) =>
   z.string().regex(new RegExp(`^${prefix}_[A-Za-z0-9][A-Za-z0-9_-]{0,95}$`));
@@ -79,13 +79,19 @@ export function parseAs<T>(schema: z.ZodType<T>, value: unknown, location: strin
 export function markdown(text: string) {
   const normalized = text.replace(/^\uFEFF/, "").replace(/\r\n/g, "\n");
   if (!normalized.startsWith("---\n")) return { meta: undefined, body: normalized };
-  const match = /^---\n([\s\S]*?)\n---(?:\n|$)/.exec(normalized);
+  const match = /^---\n([\s\S]*?)^---(?:\n|$)/m.exec(normalized);
+  const marker = /^(?:["']?schema_version["']?\s*:|["']?id["']?\s*:\s*["']?rec_)/m;
   if (!match) {
-    if (/^(schema_version\s*:|id\s*:\s*["']?rec_)/m.test(normalized))
-      throw new Error("Unclosed Markdown frontmatter.");
+    if (marker.test(normalized)) throw new Error("Unclosed Markdown frontmatter.");
     return { meta: undefined, body: normalized };
   }
-  return { meta: yaml(match[1]), body: normalized.slice(match[0].length) };
+  try {
+    const meta = yaml(match[1]);
+    return { meta, body: normalized.slice(match[0].length) };
+  } catch (error) {
+    if (marker.test(match[1])) throw error;
+    return { meta: undefined, body: normalized };
+  }
 }
 export function renderRecord(meta: RecordMeta, body: string) {
   return `---\n${stringify(recordSchema.parse(meta)).trimEnd()}\n---\n\n${body.trim()}\n`;

@@ -1,6 +1,6 @@
 # Working across devices and agents
 
-The CLI reads ordinary Markdown, YAML and a machine-local original-files mapping. The same workspace path and record IDs work in Codex and Claude Code. An agent can use the installed binary or `npx contextland@0.1.0`.
+The CLI reads ordinary Markdown, YAML and a machine-local original-files mapping. Use the installed CLI in both agents and select the intended workspace. Stable record IDs survive a move to another device.
 
 Personal, family and team templates share an engine. Anyone with repository access can inspect its history. Keep different audiences in separate repositories. A plain Markdown note with no classification is treated as private during upload.
 

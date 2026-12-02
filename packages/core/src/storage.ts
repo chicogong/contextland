@@ -16,37 +16,52 @@ export function keyFor(source: Source) {
     throw new Error("Reference files need a path outside managed objects.");
   return source.object_key;
 }
-export async function hashFile(file: string) {
-  const handle = await regular(file);
+async function digestHandle(handle: Awaited<ReturnType<typeof regular>>) {
   const hash = createHash("sha256");
   let bytes = 0;
-  try {
-    for await (const data of handle.createReadStream({ autoClose: false })) {
-      hash.update(data);
-      bytes += data.length;
-    }
-  } finally {
-    await handle.close();
+  for await (const data of handle.createReadStream({ start: 0, autoClose: false })) {
+    hash.update(data);
+    bytes += data.length;
   }
   return { sha256: hash.digest("hex"), bytes };
 }
+export async function hashFile(file: string) {
+  const handle = await regular(file);
+  try {
+    return await digestHandle(handle);
+  } finally {
+    await handle.close();
+  }
+}
 export interface StorageAdapter {
+  exists(source: Source): Promise<boolean>;
+  stat(source: Source): Promise<{ sha256: string; bytes: number }>;
   verify(source: Source): Promise<void>;
   put(file: string, source: Source): Promise<void>;
   get(source: Source): Promise<import("node:stream").Readable>;
 }
 export class LocalStorageAdapter implements StorageAdapter {
   constructor(readonly root: string) {}
-  async verify(source: Source) {
+  async exists(source: Source) {
+    return Boolean(await info(await inside(this.root, keyFor(source))));
+  }
+  async stat(source: Source) {
     const file = await inside(this.root, keyFor(source));
     if (!(await info(file))) throw new Error(`Missing original: ${source.id}`);
-    const digest = await hashFile(file);
-    if (digest.sha256 !== source.sha256 || digest.bytes !== source.bytes)
-      throw new Error(`Original integrity mismatch: ${source.id}`);
+    return hashFile(file);
+  }
+  async verify(source: Source) {
+    checkDigest(source, await this.stat(source));
   }
   async get(source: Source) {
-    await this.verify(source);
-    return (await regular(await inside(this.root, keyFor(source)))).createReadStream();
+    const handle = await regular(await inside(this.root, keyFor(source)));
+    try {
+      checkDigest(source, await digestHandle(handle));
+      return handle.createReadStream({ start: 0 });
+    } catch (error) {
+      await handle.close();
+      throw error;
+    }
   }
   async put(file: string, source: Source) {
     const destination = await inside(this.root, keyFor(source));
@@ -75,10 +90,15 @@ export class LocalStorageAdapter implements StorageAdapter {
     await this.verify(source);
   }
 }
-export async function mounted(space: Space) {
-  if (space.store === join(space.root, "storage"))
-    await directory(await inside(space.root, "storage"));
-  if (!(await info(space.store))?.isDirectory() || (await realpath(space.store)) !== space.store)
+function checkDigest(source: Source, digest: { sha256: string; bytes: number }) {
+  if (digest.sha256 !== source.sha256 || digest.bytes !== source.bytes)
+    throw new Error(`Original integrity mismatch: ${source.id}`);
+}
+export async function mounted(space: Space, createDefault = false) {
+  const stat = await info(space.store);
+  if (!stat && space.store === join(space.root, "storage")) {
+    if (createDefault) await directory(await inside(space.root, "storage"));
+  } else if (!stat?.isDirectory() || (await realpath(space.store)) !== space.store)
     throw new Error("Original-files directory is offline or moved.");
   return new LocalStorageAdapter(space.store);
 }

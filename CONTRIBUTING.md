@@ -1,6 +1,6 @@
 # Contributing / 参与开发
 
-Use Node.js 24+, Git and pnpm 11.25.0. From the repository root run the following commands.
+Use Node.js 24+, Git 2.36+ and pnpm 11.25.0. From the repository root run the following commands.
 
 ```sh
 pnpm install --frozen-lockfile

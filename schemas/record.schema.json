@@ -13,19 +13,22 @@
     "type": {
       "type": "string",
       "minLength": 1,
-      "maxLength": 300
+      "maxLength": 300,
+      "pattern": "\\S"
     },
     "title": {
       "type": "string",
       "minLength": 1,
-      "maxLength": 300
+      "maxLength": 300,
+      "pattern": "\\S"
     },
     "tags": {
       "type": "array",
       "items": {
         "type": "string",
         "minLength": 1,
-        "maxLength": 300
+        "maxLength": 300,
+        "pattern": "\\S"
       }
     },
     "status": {

@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFile, execFileSync, spawnSync } from "node:child_process";
 import { existsSync, realpathSync } from "node:fs";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, readFile, rm, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { delimiter, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const tmp = await mkdtemp(join(tmpdir(), "contextland-installed-"));
@@ -72,23 +73,7 @@ try {
       .split(/\r?\n/)
       .filter((f) => !f.endsWith("/"))
       .map((f) => f.replace(/^package\//, ""));
-    const required = [
-      "README.md",
-      "README.zh-CN.md",
-      "LICENSE",
-      "bin/contextland.js",
-      "package.json",
-      "skills/contextland/SKILL.md",
-      "skills/contextland/references/workflow.md",
-      ...["personal", "family", "team"].map((k) => `templates/${k}.json`),
-      ...["entity", "record", "source", "workspace"].map((k) => `schemas/${k}.schema.json`),
-    ];
-    for (const name of required) assert.ok(files.includes(name), `Missing ${name}`);
-    for (const name of files)
-      assert.ok(
-        required.includes(name) || /^dist\/(?:core|cli)\/src\/[a-z-]+\.js$/.test(name),
-        `Unexpected packed file: ${name}`,
-      );
+    assert.deepEqual(files.sort(), [...manifest.files, "package.json"].sort());
     console.log(`Inspected ${files.length} packed files.`);
   }
   npm(
@@ -125,6 +110,123 @@ try {
     assert.equal(call(["skill", "install", "--agent", agent, "--dest", dest]).identical, true);
   }
   const installedBin = join(prefix, "node_modules/contextland/bin/contextland.js");
+  const cli = (...args) => JSON.parse(run(process.execPath, [installedBin, "--json", ...args]));
+  const fail = (...args) => {
+    const result = spawnSync(process.execPath, [installedBin, "--json", ...args], {
+      cwd: tmp,
+      env,
+      encoding: "utf8",
+    });
+    assert.notEqual(result.status, 0);
+    assert.equal(result.stdout, "");
+    return JSON.parse(result.stderr).error;
+  };
+  assert.match(run(process.execPath, [installedBin, "--help"]), /skill/);
+  assert.match(run(process.execPath, [installedBin, "record", "update", "--help"]), /--if-match/);
+  assert.match(fail("search", "query", "--wrong-option"), /unknown option/);
+  assert.equal(cli("doctor").workspace, null);
+  assert.equal(op("doctor").valid, true);
+  assert.match(fail("--workspace", workspace, "search", "试听", "--limit", "0"), /limit/);
+  assert.match(fail("--workspace", workspace, "history", "--limit", "101"), /limit/);
+  assert.match(
+    fail(
+      "--workspace",
+      workspace,
+      "record",
+      "update",
+      note.record,
+      "--if-match",
+      read.revision,
+      "--body",
+      "stale",
+    ),
+    /changed/,
+  );
+  const entity = op("entity", "add", "云雀", "--type", "project", "--sensitivity", "internal");
+  const shared = op(
+    "record",
+    "add",
+    "--title",
+    "归档",
+    "--source",
+    note.source,
+    "--entity",
+    entity.id,
+    "--tag",
+    "访谈",
+    "录音",
+    "--type",
+    "decision",
+  );
+  assert.deepEqual(op("get", shared.id).meta.tags, ["访谈", "录音"]);
+  assert.equal(op("get", entity.id).meta.name, "云雀");
+  assert.match(fail("--workspace", workspace, "source", "locate", shared.id), /Source ID/);
+  const relocated = join(tmp, "BYOS");
+  await cp(op("storage", "show").storage, relocated, { recursive: true });
+  assert.equal(op("storage", "set", relocated).verified, true);
+  const refPath = join(relocated, "音频.txt");
+  await writeFile(refPath, "同时导入的虚构原件。");
+  const direct = op(
+    "ingest",
+    refPath,
+    "--mode",
+    "reference",
+    "--title",
+    "引用模式",
+    "--sensitivity",
+    "internal",
+  );
+  assert.equal(
+    op("source", "locate", direct.source).path,
+    join(op("storage", "show").storage, "音频.txt"),
+  );
+  const concurrent = await Promise.all(
+    Array.from({ length: 2 }, () =>
+      promisify(execFile)(
+        process.execPath,
+        [installedBin, "--workspace", workspace, "ingest", refPath, "--json"],
+        { cwd: tmp, env, encoding: "utf8" },
+      ),
+    ),
+  );
+  const results = concurrent.map((r) => JSON.parse(r.stdout));
+  assert.equal(results[0].source, results[1].source);
+  assert.deepEqual(results.map((r) => r.duplicate).sort(), [false, true]);
+  assert.equal(op("storage", "orphans").dry_run, true);
+  const interrupted = join(tmp, "interrupted.txt");
+  await writeFile(interrupted, "Fictional record after a process interruption.");
+  const recovery = op("ingest", interrupted, "--dry-run");
+  const fault = join(tmp, "interrupt-after-source.cjs");
+  await writeFile(
+    fault,
+    `const fs = require("node:fs/promises");
+const link = fs.link;
+fs.link = async (from, to) => {
+  await link(from, to);
+  if (require("node:path").basename(to) === ${JSON.stringify(`${recovery.source}.yaml`)}) process.kill(process.pid, "SIGKILL");
+};
+require("node:module").syncBuiltinESMExports();
+`,
+  );
+  const stopped = spawnSync(
+    process.execPath,
+    ["--require", fault, installedBin, "--workspace", workspace, "ingest", interrupted],
+    { cwd: tmp, env },
+  );
+  assert.notEqual(stopped.status, 0);
+  assert.equal(existsSync(join(workspace, recovery.paths[0])), true);
+  assert.equal(existsSync(join(workspace, recovery.paths[1])), false);
+  assert.equal(
+    (await readFile(join(relocated, recovery.object_key))).equals(await readFile(interrupted)),
+    true,
+  );
+  const staleLock = join(workspace, ".contextland", "write.lock");
+  if (existsSync(staleLock)) {
+    const past = new Date(Date.now() - 60_000);
+    await utimes(staleLock, past, past);
+  }
+  assert.equal(op("ingest", interrupted).record, recovery.record);
+  assert.equal(op("validate").valid, true);
   const agentCall = (agent, args) =>
     JSON.parse(
       run(
@@ -147,6 +249,22 @@ try {
   assert.equal(recalled.id, decision.id);
   assert.equal(recalled.sources[0].id, note.source);
   assert.equal(call(["workspace", "list"])[0].name, "Fictional Lark");
+  await writeFile(join(tmp, "claude", "skills", "contextland", "SKILL.md"), "User's local skill\n");
+  assert.match(
+    fail("skill", "install", "--agent", "claude", "--dest", join(tmp, "claude", "skills")),
+    /different skill/,
+  );
+  assert.equal(
+    await readFile(join(tmp, "claude", "skills", "contextland", "SKILL.md"), "utf8"),
+    "User's local skill\n",
+  );
+  npm(["uninstall", "--ignore-scripts", "--no-fund", "--no-audit", "contextland"], prefix);
+  assert.equal(existsSync(installedBin), false);
+  assert.match(await readFile(join(workspace, note.paths[1]), "utf8"), /第二次试听/);
+  assert.equal(
+    (await readFile(join(relocated, note.object_key))).equals(await readFile(original)),
+    true,
+  );
   console.log(
     `Installed ${manifest.name}@${manifest.version}; verified CLI, original bytes, Chinese search, revision update, Git and both skill installs.`,
   );

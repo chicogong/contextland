@@ -78,6 +78,27 @@ async function checkLocalState(root: string) {
     throw new Error("Machine-local settings and original storage must be outside the Git index.");
   }
 }
+async function ensureLayout(root: string) {
+  const ignore = await inside(root, ".gitignore");
+  const previous = (await info(ignore)) ? await readText(ignore) : "";
+  for (const folder of ["records", "sources", "entities", "storage"]) {
+    const path = await inside(root, folder);
+    if ((await info(path)) && !(await info(path))?.isDirectory())
+      throw new Error(`Expected directory: ${basename(path)}`);
+    await directory(path);
+  }
+  const rules = previous.split(/\r?\n/);
+  const missing = ignores
+    .trim()
+    .split("\n")
+    .filter((rule) => !rules.includes(rule));
+  if (missing.length)
+    await atomic(
+      ignore,
+      `${previous + (previous && !previous.endsWith("\n") ? "\n" : "") + missing.join("\n")}\n`,
+      Boolean(await info(ignore)),
+    );
+}
 export async function openSpace(target?: string): Promise<Space> {
   const explicit = target || process.env.CONTEXTLAND_WORKSPACE;
   let root = await realpath(resolve(explicit || "."));
@@ -101,10 +122,6 @@ export async function openSpace(target?: string): Promise<Space> {
     store = prefs.storage;
   }
   checkStore(root, store);
-  if (await info(store)) {
-    if ((await realpath(store)) !== store || !(await info(store))?.isDirectory())
-      throw new Error("Unsafe storage mapping.");
-  }
   return { root, config, store };
 }
 export async function initSpace(target: string, kind: Template, assets: string, name?: string) {
@@ -135,6 +152,7 @@ export async function initSpace(target: string, kind: Template, assets: string, 
     if (await info(marker)) {
       const existing = await openSpace(root);
       if (!top.ok) git(root, ["init", "-b", "main"]);
+      await ensureLayout(root);
       return { space: existing, created: false };
     }
     const preset = parseAs(
@@ -154,26 +172,8 @@ export async function initSpace(target: string, kind: Template, assets: string, 
       },
       "workspace",
     );
-    const ignore = await inside(root, ".gitignore");
-    const previous = (await info(ignore)) ? await readText(ignore) : "";
-    for (const folder of ["records", "sources", "entities", "storage"]) {
-      const path = await inside(root, folder);
-      if ((await info(path)) && !(await info(path))?.isDirectory())
-        throw new Error(`Expected directory: ${basename(path)}`);
-    }
+    await ensureLayout(root);
     if (!top.ok) git(root, ["init", "-b", "main"]);
-    for (const folder of ["records", "sources", "entities", "storage"])
-      await directory(await inside(root, folder));
-    const missing = ignores
-      .trim()
-      .split("\n")
-      .filter((rule) => !previous.split(/\r?\n/).includes(rule));
-    if (missing.length)
-      await atomic(
-        ignore,
-        `${previous + (previous && !previous.endsWith("\n") ? "\n" : "") + missing.join("\n")}\n`,
-        Boolean(await info(ignore)),
-      );
     await atomic(marker, stringify(config));
     return { space: await openSpace(root), created: true };
   });

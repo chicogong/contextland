@@ -1,3 +1,4 @@
+import { isUtf8 } from "node:buffer";
 import { createHash, randomUUID } from "node:crypto";
 import { constants } from "node:fs";
 import { link, lstat, mkdir, open, readFile, realpath, rename, rm } from "node:fs/promises";
@@ -72,12 +73,15 @@ export async function readText(file: string) {
   const handle = await regular(file);
   try {
     if ((await handle.stat()).size > textLimit) throw new Error("Knowledge text exceeds 4 MiB.");
-    const bytes = await handle.readFile();
-    if (bytes.includes(0)) throw new Error("Expected UTF-8 knowledge text.");
-    return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
+    return knowledgeText(await handle.readFile());
   } finally {
     await handle.close();
   }
+}
+export function knowledgeText(bytes: Buffer) {
+  if (bytes.length > textLimit) throw new Error("Knowledge text exceeds 4 MiB.");
+  if (bytes.includes(0) || !isUtf8(bytes)) throw new Error("Expected UTF-8 knowledge text.");
+  return bytes.toString("utf8");
 }
 export async function atomic(file: string, data: string, replace = false) {
   await mkdir(dirname(file), { recursive: true, mode: 0o700 });

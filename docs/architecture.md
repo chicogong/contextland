@@ -13,4 +13,4 @@ CLI 负责交互，Core 实现工作区、知识读写、文件存储和 Git 操
 | `.contextland/`                     | Machine-local storage mapping, transient locks / 本机映射和写入锁                 |
 | `CONTEXTLAND_HOME/workspaces/`      | Per-computer workspace list. Defaults to `~/.contextland/workspaces` / 本机注册表 |
 
-Read the [format specification](specification.md), [architecture decisions](adr/0001-local-first.md) and [roadmap](roadmap.md).
+Read the [format specification](specification.md), [architecture decisions](adr/0001-local-first.md), [review and recovery decisions](adr/0002-review-integrity.md) and [roadmap](roadmap.md).
