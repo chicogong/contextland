@@ -118,7 +118,17 @@ export function indexEntries(entries: Entry[]) {
 }
 export function references(entries: Entry[]) {
   const ids = indexEntries(entries);
+  const originals = new Map<string, Source>();
   for (const entry of entries) {
+    if (entry.kind === "source") {
+      const source = entry.meta;
+      const prior = originals.get(source.object_key);
+      if (prior && (prior.sha256 !== source.sha256 || prior.bytes !== source.bytes))
+        throw new Error(
+          "Conflicting originals at one storage path. Restore the earlier bytes and import the new version at a separate path.",
+        );
+      originals.set(source.object_key, source);
+    }
     if (entry.kind !== "record") continue;
     for (const [kind, links] of [
       ["source", entry.meta.sources],

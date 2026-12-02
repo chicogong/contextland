@@ -45,26 +45,22 @@ export async function diff(space: Space) {
   await repository(space);
   const rows = changes(space).filter((row) => kindOf(row.path));
   const patches = [];
-  const base = head(space.root);
   for (const row of rows) {
     const path = await inside(space.root, row.path);
     if (row.status === "??") {
       const text = await readText(path);
-      patches.push(
-        "--- /dev/null\n+++ b/" +
-          row.path +
-          "\n" +
-          text
-            .trimEnd()
-            .split("\n")
-            .map((line) => `+${line}`)
-            .join("\n") +
-          "\n",
-      );
+      patches.push(`--- /dev/null\n+++ b/${row.path}\n`);
+      if (text) {
+        const body = text.endsWith("\n") ? text.slice(0, -1) : text;
+        patches.push(`+${body.replaceAll("\n", "\n+")}\n`);
+      }
+      if (text && !text.endsWith("\n")) patches.push("\\ No newline at end of file\n");
     } else {
       const flags = ["diff", "--no-ext-diff", "--no-textconv"];
-      if (!base) patches.push(git(space.root, [...flags, "--cached", "--", row.path]));
-      patches.push(git(space.root, [...flags, ...(base ? [base] : []), "--", row.path]));
+      if (row.status[0] !== " ")
+        patches.push("Staged changes\n", git(space.root, [...flags, "--cached", "--", row.path]));
+      if (row.status[1] !== " ")
+        patches.push("Working tree changes\n", git(space.root, [...flags, "--", row.path]));
     }
   }
   const patch = patches.join("");

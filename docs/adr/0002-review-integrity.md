@@ -4,7 +4,7 @@ Accepted in 0.1.1. The workspace format remains v1.
 
 ## Git
 
-The CLI builds a candidate index from the current HEAD and the named working files. It validates the tree and its source links, runs the repository’s commit hooks, and records that exact tree with Git. If a hook stages further changes, another writer stages a selected file, or the branch moves, the operation stops. A change left in the working file remains visible in the next diff. Under Git’s index lock, the CLI prepares an index containing the existing unrelated staging and the selected snapshot. Updating HEAD uses the previous object ID as a precondition. Git signing uses the repository’s `commit.gpgsign` setting.
+The CLI builds a candidate index from the current HEAD and the named working files. It validates the tree and its source links, runs the repository’s commit hooks, and records that exact tree with Git. If a hook stages further changes, another writer stages a selected file, or the branch moves, the operation stops. Diff shows staged and working edits separately and preserves Markdown line endings and trailing spaces. A change left in the working file remains visible in the next diff. Under Git’s index lock, the CLI prepares an index containing the existing unrelated staging and the selected snapshot. Updating HEAD uses the previous object ID as a precondition. Git signing uses the repository’s `commit.gpgsign` setting.
 
 A process killed while Git’s index is locked can leave an `index.lock`. Check that the writer has exited. Use `git status`, `git log -1`, and `git diff --cached` to inspect the worktree and its staging. Keep a copy of both index files before recovery. If HEAD already advanced, the prepared index can be inspected using `GIT_INDEX_FILE` and contains the preserved staging. The CLI never clears another writer’s Git lock.
 
@@ -12,7 +12,7 @@ A process killed while Git’s index is locked can leave an `index.lock`. Check 
 
 ## Original files
 
-An externally mapped folder must be online for storage verification, including a dry run with no existing sources. A fresh clone can inspect metadata before its default `storage/` exists. Import retries can restore a missing CAS object from verified input. Rebinding checks current sources plus immutable CAS originals reachable through local Git refs. A mutable reference path represents the bytes recorded by its current Source. The provider is responsible for historical versions of files edited in place.
+An externally mapped folder must be online for storage verification, including a dry run with no existing sources. A fresh clone can inspect metadata before its default `storage/` exists. Import retries can restore a missing CAS object from verified input. Rebinding checks current sources plus immutable CAS originals reachable through local Git refs. Two current Sources at one relative path must agree on the hash and size. To keep a revised reference, copy the revision to a separate path, restore the earlier bytes and import the revision. The provider is responsible for historical versions of files edited in place.
 
 原目录离线或被其他文件占用时，可以直接把工作区映射到完整的新目录。只读盘点会列出中断复制遗留的临时文件。CLI 和本地适配器均不提供原件删除操作。工作区锁协调使用 ContextLand 的写入者，外部编辑器和同步客户端仍有各自的写入时序。
 

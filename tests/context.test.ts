@@ -195,6 +195,24 @@ describe("workspace and knowledge", () => {
     await expect(validate(space)).rejects.toThrow(/relative path/);
     await expect(setStorage(space, join(space.root, "records"))).rejects.toThrow(/separate/);
   });
+  it("rejects two different originals at the same reference path before adding metadata", async () => {
+    const original = join(space.store, "六月.txt");
+    await cp(input, original);
+    const previous = await ingest(space, original, { mode: "reference" });
+    await writeFile(original, "第二次试飞");
+    for (const dryRun of [true, false])
+      await expect(ingest(space, original, { mode: "reference", dryRun })).rejects.toThrow(
+        /Conflicting originals/,
+      );
+    expect(await readdir(join(space.root, "sources"))).toHaveLength(1);
+    expect(await readdir(join(space.root, "records"))).toHaveLength(1);
+    const next = join(space.store, "六月修订.txt");
+    await cp(original, next);
+    await cp(input, original);
+    const updated = await ingest(space, next, { mode: "reference" });
+    expect(updated.source).not.toBe(previous.source);
+    expect((await validate(space)).sources).toBe(2);
+  });
   it("blocks a storage symlink and a symlinked knowledge directory", async () => {
     await symlink(
       temp,
@@ -302,6 +320,56 @@ describe("workspace and knowledge", () => {
   });
 });
 describe("review and collaboration", { timeout: 60000 }, () => {
+  it("shows opposing staged and working edits and keeps significant Markdown whitespace", async () => {
+    const file = join(space.root, "note.md");
+    await writeFile(file, "field notes  \n\nfinal  ");
+    const draft = (await diff(space)).patch;
+    expect(draft).toContain("+field notes  \n+\n+final  \n\\ No newline");
+    await first("note.md");
+    await writeFile(file, "staged decision\n");
+    git(space.root, ["add", "note.md"]);
+    await writeFile(file, "field notes  \n\nfinal  ");
+    const review = await diff(space);
+    expect(review.patch).toContain("Staged changes");
+    expect(review.patch).toContain("+staged decision");
+    expect(review.patch).toContain("Working tree changes");
+    expect(review.patch).toContain("-staged decision");
+  });
+  it("preserves an ignored local file that would be overwritten by an incoming addition", async () => {
+    const bare = await origin();
+    await first();
+    await sync(space, true, false);
+    const peer = join(temp, "collaborator");
+    git(temp, ["clone", bare, peer]);
+    author(peer);
+    await writeFile(join(peer, "proposal.md"), "peer proposal");
+    git(peer, ["add", "proposal.md"]);
+    git(peer, ["commit", "-m", "Peer proposal"]);
+    git(peer, ["push", "origin", "main"]);
+    await writeFile(join(space.root, ".git", "info", "exclude"), "proposal.md\n");
+    await writeFile(join(space.root, "proposal.md"), "independent draft");
+    await expect(sync(space, true, false)).rejects.toThrow(/already exists/);
+    expect(await readFile(join(space.root, "proposal.md"), "utf8")).toBe("independent draft");
+  });
+  it("halts during an unresolved native Git merge and leaves the index intact", async () => {
+    const file = join(space.root, "note.md");
+    await writeFile(file, "first\n");
+    await first("note.md");
+    git(space.root, ["switch", "-c", "other"]);
+    await writeFile(file, "other revision\n");
+    await commit(space, ["note.md"], "Other edit");
+    git(space.root, ["switch", "main"]);
+    await writeFile(file, "main revision\n");
+    await commit(space, ["note.md"], "Main edit");
+    expect(() => git(space.root, ["merge", "other"])).toThrow();
+    const stages = git(space.root, ["ls-files", "-u"]);
+    expect(stages).not.toBe("");
+    await expect(commit(space, ["note.md"], "Do not resolve")).rejects.toThrow(
+      /operation in progress/,
+    );
+    await expect(sync(space, true, false)).rejects.toThrow(/operation in progress/);
+    expect(git(space.root, ["ls-files", "-u"])).toBe(stages);
+  });
   async function hook(name: string, script: string) {
     const dir = join(space.root, ".git", "hooks");
     await mkdir(dir, { recursive: true });
