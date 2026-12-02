@@ -1,5 +1,6 @@
 import { execFile, spawnSync } from "node:child_process";
 import { promisify } from "node:util";
+import { knowledgeText } from "./files.js";
 
 const execute = promisify(execFile);
 function settings(root: string, args: string[], index?: string) {
@@ -47,9 +48,14 @@ export function git(root: string, args: string[], index?: string) {
 export function head(root: string) {
   return gitResult(root, ["rev-parse", "--verify", "HEAD"]).out.trim() || null;
 }
+export async function gitBlob(root: string, oid: string) {
+  const { argv, options } = settings(root, ["cat-file", "blob", oid]);
+  const { stdout } = await execute("git", argv, { ...options, encoding: "buffer" });
+  return knowledgeText(stdout);
+}
 
-export async function gitAsync(root: string, args: string[]) {
-  const { argv, options } = settings(root, args);
+export async function gitAsync(root: string, args: string[], index?: string) {
+  const { argv, options } = settings(root, args, index);
   try {
     return (await execute("git", argv, options)).stdout;
   } catch {

@@ -14,8 +14,8 @@ import {
   updateRecord,
 } from "../../core/src/knowledge.js";
 import { type Sensitivity, sensitivity, template } from "../../core/src/model.js";
-import { keyFor, LocalStorageAdapter } from "../../core/src/storage.js";
-import { commit, diff, history, sync } from "../../core/src/versioning.js";
+import { keyFor, mounted } from "../../core/src/storage.js";
+import { commit, diff, history, repository, sync } from "../../core/src/versioning.js";
 import { initSpace, listWorkspaces, openSpace } from "../../core/src/workspace.js";
 import { installSkill } from "./skill.js";
 
@@ -132,6 +132,13 @@ export async function main(argv: string[], assets: string, version: string) {
         node: process.versions.node,
         git: git(process.cwd(), ["--version"]).trim(),
       };
+      const version = /git version (\d+)\.(\d+)/.exec(environment.git);
+      if (
+        !version ||
+        Number(version[1]) < 2 ||
+        (Number(version[1]) === 2 && Number(version[2]) < 36)
+      )
+        throw new Error("ContextLand requires Git 2.36 or newer.");
       let space: Awaited<ReturnType<typeof openSpace>>;
       try {
         space = await ws();
@@ -147,6 +154,7 @@ export async function main(argv: string[], assets: string, version: string) {
         }
         throw error;
       }
+      await repository(space);
       output({
         ...environment,
         root: space.root,
@@ -206,7 +214,7 @@ export async function main(argv: string[], assets: string, version: string) {
       const space = await ws();
       const item = await get(space, id);
       if (item.kind !== "source") throw new Error("Expected a Source ID.");
-      await new LocalStorageAdapter(space.store).verify(item.meta);
+      await (await mounted(space)).verify(item.meta);
       output({ id, path: await inside(space.store, keyFor(item.meta)), sha256: item.meta.sha256 });
     });
   const storage = app.command("storage").description("Manage the original-files directory");

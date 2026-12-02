@@ -8,23 +8,26 @@ Keep knowledge in Markdown, review it in Git and keep original files in storage 
 
 ## Start a workspace
 
-Install Node.js 24 or newer and Git. The example uses a fictional project and local storage. Configure your usual Git author identity before committing.
+Use Node.js 24 or newer and Git 2.36 or newer. Download `contextland-0.1.1.tgz` from the GitHub release. Run these commands from the download directory and use your usual Git author identity. [Download v0.1.1](https://github.com/chicogong/contextland/releases/download/v0.1.1/contextland-0.1.1.tgz)
 
 ```sh
-npx contextland init ./research --template personal
+npm install -g ./contextland-0.1.1.tgz
+contextland --version
+contextland init ./research --template personal
 cd research
-npx contextland record add --title "Field recorder" --body "Project Lark uses 48 kHz audio."
-npx contextland search "48 kHz"
-npx contextland diff
+contextland record add --title "Field recorder" --body "Project Lark uses 48 kHz audio."
+contextland search "48 kHz"
+contextland diff
 ```
 
-For a permanent executable, run `npm install -g contextland`. The remaining examples use that executable. With no directory argument, `contextland init` creates `~/ContextLand`. To attach an existing knowledge repository, run `contextland init .` at its root. Existing Markdown is searchable, including Chinese paths and one-character queries.
+With no directory argument, `contextland init` creates `~/ContextLand`. Run subsequent commands there or pass `--workspace ~/ContextLand`. To attach an existing knowledge repository, run `contextland init .` at its root. Existing Markdown is searchable, including Chinese paths and one-character queries.
 
 ## Import, verify and review
 
 ```sh
-contextland ingest ../benchmark.pdf --dry-run
-contextland ingest ../benchmark.pdf --summary "The 48 kHz recording passed the listening review." --json
+node -e "require('node:fs').writeFileSync('../lark-sample.txt', 'Fictional Lark recording, 48 kHz.\n', {flag:'wx'})"
+contextland ingest ../lark-sample.txt --dry-run
+contextland ingest ../lark-sample.txt --summary "The 48 kHz recording passed the listening review." --json
 contextland validate
 contextland search "listening" --json
 contextland diff
@@ -48,12 +51,12 @@ contextland entity add "Project Lark" --type project
 
 ## Use a local folder, NAS or Google Drive
 
-The default original-files directory is `storage/`. For a new workspace, choose an existing directory with `contextland storage set "/path/to/originals"`. If you already have sources, copy the existing originals to that directory first. The command verifies every referenced file before switching. Each machine keeps its own mapping.
+The default original-files directory is `storage/`. For a new workspace, choose an existing directory with `contextland storage set "/path/to/originals"`. If you already have sources, copy the existing originals to that directory first. The command checks current sources and CAS originals retained in reachable Git history before switching. You can remap an unavailable old directory. Each machine keeps its own mapping.
 
 - Managed import writes one copy per digest under `objects/sha256/`.
 - `contextland ingest "/path/to/originals/Reports/june.pdf" --mode reference` keeps the file at its existing relative path. Editing its bytes is detectable.
 - For Google Drive for desktop, select an available offline folder inside the local Drive mount as the original-files directory. Keep the Git workspace outside that mount. Your installed provider transfers files. Wait for originals to arrive on the second device, then run `storage set` and `validate` there.
-- `storage orphans` inventories unreferenced objects and objects retained by Git history. It only reports them.
+- `storage orphans` inventories unreferenced objects and objects retained by Git history. It also lists interrupted copies under `temporary_files`. The inventory is read-only.
 
 ## Agents and Git collaboration
 
@@ -61,7 +64,7 @@ The default original-files directory is `storage/`. For a new workspace, choose 
 contextland skill install --agent codex
 contextland skill install --agent claude
 contextland workspace list --json
-contextland --workspace ./research doctor --json
+contextland --workspace . doctor --json
 ```
 
 The installers use `~/.agents/skills` and `~/.claude/skills` respectively. Use `--dest <skills-directory>` for a project or another compatible agent. Give both agents access to the intended workspace. Ask one to record a decision and the other to recall it with the Record and Source IDs.

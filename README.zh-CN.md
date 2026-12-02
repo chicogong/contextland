@@ -8,23 +8,26 @@
 
 ## 建立知识库
 
-需要 Node.js 24 或更高版本以及 Git。以下是一个虚构的录音项目。首次提交前，请先配置自己的 Git 作者信息。
+需要 Node.js 24 或更高版本和 Git 2.36 或更高版本。先从 GitHub Release 下载 `contextland-0.1.1.tgz`。在下载目录运行下面的命令，使用自己的 Git 作者信息。[v0.1.1 安装包](https://github.com/chicogong/contextland/releases/download/v0.1.1/contextland-0.1.1.tgz)
 
 ```sh
-npx contextland init ./research --template personal
+npm install -g ./contextland-0.1.1.tgz
+contextland --version
+contextland init ./research --template personal
 cd research
-npx contextland record add --title "现场录音" --body "云雀项目采用 48 kHz 采样率。"
-npx contextland search "录音"
-npx contextland diff
+contextland record add --title "现场录音" --body "云雀项目采用 48 kHz 采样率。"
+contextland search "录音"
+contextland diff
 ```
 
-如需长期使用，运行 `npm install -g contextland`。下文使用安装后的命令。直接运行 `contextland init` 会创建 `~/ContextLand`。若已有知识库，在 Git 仓库根目录运行 `contextland init .` 即可接入。中文目录、自定义笔记目录、没有元数据的 Markdown，以及单个汉字的搜索词都可使用。
+直接运行 `contextland init` 会创建 `~/ContextLand`，随后在该目录下运行命令，或传入 `--workspace ~/ContextLand`。若已有知识库，在 Git 仓库根目录运行 `contextland init .` 即可接入。中文目录、自定义笔记目录、普通 Markdown 与单字检索均可使用。
 
 ## 导入并核对资料
 
 ```sh
-contextland ingest ../benchmark.pdf --dry-run
-contextland ingest ../benchmark.pdf --summary "48 kHz 的录音通过了试听评审。" --json
+node -e "require('node:fs').writeFileSync('../lark-sample.txt', 'Fictional Lark recording, 48 kHz.\n', {flag:'wx'})"
+contextland ingest ../lark-sample.txt --dry-run
+contextland ingest ../lark-sample.txt --summary "48 kHz 的录音通过了试听评审。" --json
 contextland validate
 contextland search "试听" --json
 contextland diff
@@ -45,12 +48,12 @@ contextland entity add "云雀项目" --type project
 
 ## 本地、NAS 和 Google Drive 同步目录
 
-默认原件目录为 `storage/`。新库可通过 `contextland storage set "/本机/原件目录"` 绑定已有文件夹。迁移有数据的知识库时，先把原件完整复制到新目录，再运行这条命令。所有已引用的原件通过哈希校验后，映射才会切换。每台设备独立配置映射。
+默认原件目录为 `storage/`。新库可通过 `contextland storage set "/本机/原件目录"` 绑定已有文件夹。迁移有数据的知识库时，先把原件完整复制到新目录，再运行这条命令。切换前会校验当前来源，以及本地 Git 历史仍引用的 CAS 原件。旧目录离线时也能重新绑定。每台设备独立配置映射。
 
 - 托管模式按 SHA-256 去重，把原件保存在 `objects/sha256/` 下。
 - `contextland ingest "/本机/原件目录/报告/六月.pdf" --mode reference` 保留原有目录。后续校验能发现原件内容发生变化。
 - 使用 Google Drive 桌面版时，把本地 Drive 中可以离线访问的文件夹设为原件目录。Git 工作区应放在同步目录外。第二台设备等同步客户端传完原件，再运行 `storage set` 和 `validate`。
-- `storage orphans` 只读盘点未引用的对象，并标出 Git 历史仍然引用的原件。
+- `storage orphans` 只读盘点未引用的对象，并标出 Git 历史仍然引用的原件与中断导入留下的临时文件。
 
 ## 跨 Agent 和团队协作
 
@@ -58,7 +61,7 @@ contextland entity add "云雀项目" --type project
 contextland skill install --agent codex
 contextland skill install --agent claude
 contextland workspace list --json
-contextland --workspace ./research doctor --json
+contextland --workspace . doctor --json
 ```
 
 Codex 和 Claude Code 的默认安装目录分别为 `~/.agents/skills` 和 `~/.claude/skills`。可用 `--dest <技能父目录>` 指定项目目录或其他兼容 Agent。让两个 Agent 访问同一知识库，即可让其中一个记录决策，再让另一个按记录和来源 ID 找回证据。

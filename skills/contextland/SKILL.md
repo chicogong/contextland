@@ -7,7 +7,7 @@ license: Apache-2.0
 
 # ContextLand
 
-Use the installed CLI with Node.js 24+ and Git. Use the selected knowledge workspace across agents. If the location is ambiguous, use `contextland workspace list --json` and identify the intended space before reading its records. Pass `--workspace <directory>` to every command when working outside it.
+Use the installed CLI with Node.js 24+ and Git 2.36+. Use the selected knowledge workspace across agents. If the location is ambiguous, use `contextland workspace list --json` and identify the intended space before reading its records. Pass `--workspace <directory>` to every command when working outside it.
 
 ## Recall and verify
 

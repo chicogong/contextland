@@ -1,4 +1,4 @@
-import { readdir } from "node:fs/promises";
+import { readdir, realpath } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { info, inside, portable, readText, secretCheck, sha256 } from "./files.js";
 import {
@@ -12,7 +12,7 @@ import {
   sourceSchema,
   yaml,
 } from "./model.js";
-import { keyFor, LocalStorageAdapter } from "./storage.js";
+import { keyFor, LocalStorageAdapter, mounted } from "./storage.js";
 import type { Space } from "./workspace.js";
 
 export type Entry =
@@ -22,13 +22,18 @@ export type Entry =
   | { kind: "markdown"; id: string; path: string; revision: string; title: string; body: string };
 export function kindOf(path: string) {
   if (path === "contextland.yaml" || path === ".gitignore") return "control";
+  const kind = /\.(md|markdown)$/i.test(path)
+    ? "markdown"
+    : /^sources\/.+\.ya?ml$/.test(path)
+      ? "source"
+      : /^entities\/.+\.ya?ml$/.test(path)
+        ? "entity"
+        : undefined;
+  if (!kind) return undefined;
   const parts = portable(path);
   if (parts.some((p) => p.startsWith(".") || ["node_modules", "storage"].includes(p.toLowerCase())))
     return undefined;
-  if (/\.(md|markdown)$/i.test(path)) return "markdown";
-  if (/^sources\/.+\.ya?ml$/.test(path)) return "source";
-  if (/^entities\/.+\.ya?ml$/.test(path)) return "entity";
-  return undefined;
+  return kind;
 }
 export function parseEntry(path: string, text: string): Entry | undefined {
   const revision = sha256(text);
@@ -55,13 +60,22 @@ export function parseEntry(path: string, text: string): Entry | undefined {
       const meta = parseAs(recordSchema, parsed.meta, path);
       return { kind: "record", path, id: meta.id, revision, meta, body: parsed.body.trim() };
     }
-    const title = /^#\s+(.+)$/m.exec(parsed.body)?.[1] || basename(path);
-    return { kind, path, id: `md:${path}`, revision, title, body: parsed.body.trim() };
+    const frontTitle =
+      parsed.meta && typeof parsed.meta === "object" && "title" in parsed.meta
+        ? parsed.meta.title
+        : undefined;
+    const title =
+      (typeof frontTitle === "string" && frontTitle.trim()) ||
+      /^#\s+(.+)$/m.exec(text)?.[1] ||
+      basename(path);
+    return { kind, path, id: `md:${path}`, revision, title, body: text.trim() };
   }
 }
 async function walk(root: string, prefix = ""): Promise<string[]> {
   const files: string[] = [];
-  const dir = prefix ? await inside(root, prefix) : root;
+  const dir = prefix ? join(root, prefix) : root;
+  if (prefix && (await realpath(dir)) !== dir)
+    throw new Error(`Symbolic link in knowledge: ${prefix}`);
   for (const entry of await readdir(dir, { withFileTypes: true })) {
     const name = entry.name;
     if (name.startsWith(".") || ["storage", "node_modules"].includes(name.toLowerCase())) continue;
@@ -78,7 +92,10 @@ async function walk(root: string, prefix = ""): Promise<string[]> {
       )
         continue;
       files.push(...(await walk(root, key)));
-    } else if (entry.isFile() && kindOf(key) && kindOf(key) !== "control") files.push(key);
+    } else if (entry.isFile()) {
+      const kind = kindOf(key);
+      if (kind && kind !== "control") files.push(key);
+    }
   }
   return files.sort();
 }
@@ -118,8 +135,12 @@ export async function integrity(entries: Entry[], store: string) {
   for (const entry of entries) if (entry.kind === "source") await adapter.verify(entry.meta);
 }
 export async function validate(space: Space) {
+  await mounted(space);
   const entries = await catalog(space);
   await integrity(entries, space.store);
+  secretCheck(await readText(await inside(space.root, "contextland.yaml")));
+  const ignore = await inside(space.root, ".gitignore");
+  if (await info(ignore)) secretCheck(await readText(ignore));
   for (const entry of entries) secretCheck(await readText(await inside(space.root, entry.path)));
   return {
     valid: true,
