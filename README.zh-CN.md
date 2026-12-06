@@ -10,7 +10,7 @@
   <a href="https://github.com/chicogong/contextland/blob/main/LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-596573" alt="Apache 2.0"></a>
 </p>
 
-[下载 Mac 版 · Apple 芯片](https://github.com/chicogong/contextland/releases/download/mac-v0.3.0/ContextLand-Mac-0.3.0-arm64.zip) · [Mac 使用手册](./apps/macos/README.md) · [npm 命令行](https://www.npmjs.com/package/contextland) · [English](./README.md)
+[下载 Mac 版 · Apple 芯片](https://github.com/chicogong/contextland/releases/download/mac-v0.3.0/ContextLand-Mac-0.3.0-arm64.zip) · [Mac 使用手册](./apps/macos/README.md) · [Mac 窗口图集](./docs/screenshots.md) · [npm 命令行](https://www.npmjs.com/package/contextland) · [English](./README.md)
 
 拍摄素材在移动硬盘，家庭文件在 Drive，工作决定写在 Git。主页把这些位置里的资料放在一起，按个人、家庭、工作和学习浏览。选中云端材料时可以按需读取正文或预览。决定交给 Agent 的内容由你写成 Markdown，连同出处一起审阅，再选择是否提交到 GitHub。
 
