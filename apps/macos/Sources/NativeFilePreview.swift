@@ -11,14 +11,19 @@ struct NativeFilePreview: View {
   let path: String
   let stamp: String
   let isImage: Bool
+  let zoom: Double
   @StateObject private var state = ImagePreviewState()
 
   var body: some View {
     if isImage {
       Group {
         if let image = state.image {
-          Image(image, scale: 1, label: Text("图片内容预览"))
-            .resizable().aspectRatio(contentMode: .fit)
+          GeometryReader { proxy in
+            ScrollView([.horizontal, .vertical]) {
+              Image(image, scale: 1, label: Text("图片内容预览")).resizable().scaledToFit()
+                .frame(width: proxy.size.width * zoom)
+            }
+          }.aspectRatio(CGFloat(image.width) / CGFloat(image.height), contentMode: .fit)
         } else if state.failed {
           Text("图片无法解码。可从 Finder 或云端原件查看。").foregroundStyle(.secondary)
         } else {

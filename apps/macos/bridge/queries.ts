@@ -3,8 +3,22 @@ import { z } from "zod";
 import { normalize } from "./database.js";
 import type { Metadata } from "./scanner.js";
 
-export const searchOptions = z.object({
+export const scopeOptions = z.object({
   sid: z.string().optional(),
+  sids: z.array(z.string()).optional(),
+});
+type Scope = z.infer<typeof scopeOptions>;
+function scopeFilter(scope: Scope, column: string) {
+  let ids = scope.sids;
+  if (scope.sid !== undefined) {
+    ids = ids && !ids.includes(scope.sid) ? [] : [scope.sid];
+  }
+  if (ids === undefined) return { sql: "", args: [] as string[] };
+  if (ids.length === 1) return { sql: `${column}=?`, args: [ids[0]] };
+  return { sql: `${column} IN (SELECT value FROM json_each(?))`, args: [JSON.stringify(ids)] };
+}
+export const searchOptions = scopeOptions.extend({
+  recordType: z.string().optional(),
   query: z.string().max(1024).default(""),
   kind: z.string().optional(),
   tag: z.string().optional(),
@@ -29,7 +43,9 @@ export function list(db: DatabaseSync, o: Options) {
     conditions.push(sql);
     params.push(...values);
   };
-  if (o.sid) add("d.sid=?", o.sid);
+  const scope = scopeFilter(o, "d.sid");
+  if (scope.sql) add(scope.sql, ...scope.args);
+  if (o.recordType) add("d.kind='record' AND json_extract(d.meta,'$.recordType')=?", o.recordType);
   if (o.kind) add("d.kind=?", o.kind);
   if (o.tag) add("EXISTS(SELECT 1 FROM json_each(d.tags) WHERE value=?)", o.tag);
   if (o.folder) add(`substr(${visiblePath},1,length(?)+1)=?||'/'`, o.folder, o.folder);
@@ -52,17 +68,22 @@ export function list(db: DatabaseSync, o: Options) {
     .map(row);
   return { rows, total };
 }
-export function facets(db: DatabaseSync, sid?: string) {
-  const where = sid ? " WHERE sid=?" : "";
-  const params = sid ? [sid] : [];
+export function facets(db: DatabaseSync, scope: Scope) {
+  const { sql, args: params } = scopeFilter(scope, "d.sid");
+  const where = sql ? ` WHERE ${sql}` : "";
+  const matching = sql ? `${sql} AND ` : "";
   const tags = db
-    .prepare(`SELECT DISTINCT value AS tag FROM docs,json_each(tags)${where} ORDER BY tag`)
+    .prepare(
+      `SELECT DISTINCT value AS tag FROM docs d,json_each(d.tags) WHERE ${matching}d.tags!='[]' ORDER BY tag`,
+    )
     .all(...params)
     .map((r) => String(r.tag));
   // SQLite has no reverse() function. Get directory components from source-relative paths.
   const folders = new Set<string>();
   for (const r of db
-    .prepare(`SELECT ${visiblePath} AS rel FROM docs d${where}`)
+    .prepare(
+      `SELECT ${visiblePath} AS rel FROM docs d WHERE ${matching}instr(${visiblePath},'/')>0`,
+    )
     .iterate(...params)) {
     const parts = String(r.rel).split("/");
     parts.pop();
@@ -75,9 +96,17 @@ export function facets(db: DatabaseSync, sid?: string) {
   return {
     tags,
     folders: [...folders].sort(),
+    records: db
+      .prepare(
+        "SELECT json_extract(meta,'$.recordType') AS kind,count(*) AS count FROM docs d " +
+          "WHERE d.kind='record' AND json_extract(meta,'$.recordType') IS NOT NULL" +
+          (sql ? ` AND ${sql}` : "") +
+          " GROUP BY 1 ORDER BY count DESC,kind",
+      )
+      .all(...params),
     kinds: db
       .prepare(
-        "SELECT kind,count(*) AS count FROM docs" +
+        "SELECT kind,count(*) AS count FROM docs d" +
           where +
           " GROUP BY kind ORDER BY count DESC,kind",
       )
@@ -129,13 +158,14 @@ export function detail(db: DatabaseSync, id: number) {
     moreBacklinks: referencedBy.length > 20,
   };
 }
-export function changes(db: DatabaseSync, sid?: string) {
-  const where = sid ? " WHERE c.sid=?" : "";
+export function changes(db: DatabaseSync, scope: Scope) {
+  const { sql, args } = scopeFilter(scope, "c.sid");
+  const where = sql ? ` WHERE ${sql}` : "";
   return db
     .prepare(
       "SELECT c.id,c.sid,c.rel,c.action,c.time,d.id AS doc FROM changes c LEFT JOIN docs d ON d.sid=c.sid AND d.rel=COALESCE(c.doc_key,c.rel)" +
         where +
         " ORDER BY c.time DESC,c.id DESC LIMIT 200",
     )
-    .all(...(sid ? [sid] : []));
+    .all(...args);
 }

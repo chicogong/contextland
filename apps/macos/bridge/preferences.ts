@@ -13,9 +13,12 @@ const folderSchema = z
   .min(1)
   .max(160)
   .regex(/^[^/\p{Cc}]+$/u);
+export const areaSchema = z.enum(["personal", "family", "work", "learning", "unassigned"]);
+type Area = z.infer<typeof areaSchema>;
 const sourceSchema = z.object({
   id: z.string(),
   name: nameSchema,
+  area: areaSchema.optional(),
   root: z.string(),
   kind: z.enum(["folder", "git", "contextland", "drive"]),
   provider: z.enum(["drive-desktop", "drive-cloud"]).optional(),
@@ -63,7 +66,7 @@ export class Preferences {
     if (!s) throw new Error("资料来源已断开。");
     return s;
   }
-  async add(path: string, name?: string, driveDesktop = false) {
+  async add(path: string, name?: string, driveDesktop = false, area?: Area) {
     if (!isAbsolute(path)) throw new Error("请选择文件夹的完整路径。");
     const root = await realpath(resolve(path));
     if (!(await stat(root)).isDirectory()) throw new Error("请选择文件夹。");
@@ -88,6 +91,7 @@ export class Preferences {
     const s = sourceSchema.parse({
       id: randomUUID(),
       root,
+      area,
       name: name || basename(root) || root,
       kind,
       provider,
@@ -98,7 +102,7 @@ export class Preferences {
     await this.save([...this.library.sources, s]);
     return s;
   }
-  async addCloud(cloud: Cloud, name: string) {
+  async addCloud(cloud: Cloud, name: string, area?: Area) {
     const existing = this.library.sources.find(
       (s) =>
         s.cloud?.folder === cloud.folder &&
@@ -121,6 +125,7 @@ export class Preferences {
     const source = sourceSchema.parse({
       id: randomUUID(),
       name,
+      area,
       root:
         cloud.folder === "root"
           ? `${cloud.account.name} · 连接根目录`
@@ -137,7 +142,7 @@ export class Preferences {
   }
   async update(
     id: string,
-    patch: Partial<Pick<LibrarySource, "name" | "auto" | "excludes" | "labels">>,
+    patch: Partial<Pick<LibrarySource, "name" | "auto" | "excludes" | "labels" | "area">>,
   ) {
     const next = sourceSchema.parse({ ...this.get(id), ...patch });
     await this.save(this.library.sources.map((s) => (s.id === id ? next : s)));

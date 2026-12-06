@@ -3,7 +3,24 @@ import SwiftUI
 
 @MainActor final class LibraryModel: ObservableObject {
   @Published var sources: [LibrarySource] = []
-  @Published var sourceID: String?
+  @Published private(set) var place = LibraryPlace.home
+  @Published var recordType = ""
+  @Published var dropTargeted = false
+  @Published var zoom = 1.0
+  func setZoom(_ value: Double) { zoom = min(2, max(0.75, value)) }
+  var sourceID: String? {
+    if case .source(let id) = place { return id }
+    return nil
+  }
+  var area: ResourceArea? {
+    if case .area(let value) = place { return value }
+    return nil
+  }
+  var scopedSources: [LibrarySource] {
+    if let source { return [source] }
+    if let area { return sources.filter { $0.area == area } }
+    return sources
+  }
   @Published var mode = SectionMode.files
   @Published var query = ""
   @Published var kind = ""
@@ -25,7 +42,7 @@ import SwiftUI
   @Published var settingsSource: LibrarySource?
   @Published var tagsDocument: Detail?
   @Published var removal: LibrarySource?
-  @Published var focusRequest = 0
+  @Published var searchRequested = false
   @Published var showDrive = false
   @Published var noteTarget: TagTarget?
   @Published var readingCloud: Int?
@@ -34,10 +51,16 @@ import SwiftUI
   private var searchTask: Task<Void, Never>?, changeTask: Task<Void, Never>?
   private var started = false
   var source: LibrarySource? { sources.first(where: { $0.id == sourceID }) }
-  var title: String { source?.name ?? "全部资料" }
-  var totalInScope: Int { source?.count ?? sources.map(\.count).reduce(0, +) }
-  var scope: [String: Any] { sourceID.map { ["sid": $0] } ?? [:] }
-  var hasFilters: Bool { !query.isEmpty || !kind.isEmpty || !tag.isEmpty || !folder.isEmpty }
+  var title: String { place == .home ? "资料主页" : (source?.name ?? area?.title ?? "全部资料") }
+  var totalInScope: Int { scopedSources.map(\.count).reduce(0, +) }
+  var scope: [String: Any] {
+    if let sourceID { return ["sid": sourceID] }
+    if area != nil { return ["sids": scopedSources.map(\.id)] }
+    return [:]
+  }
+  var hasFilters: Bool {
+    !query.isEmpty || !recordType.isEmpty || !kind.isEmpty || !tag.isEmpty || !folder.isEmpty
+  }
   func start() async {
     guard !started else { return }
     started = true
@@ -62,18 +85,24 @@ import SwiftUI
     connecting = false
   }
   func stop() { bridge.stop() }
-  func chooseSource(_ id: String?) {
+  func chooseSource(_ id: String?) { navigate(id.map(LibraryPlace.source) ?? .all) }
+  func navigate(
+    _ destination: LibraryPlace, mode: SectionMode = .files, kind: String = "", record: String = "",
+    selected: Int? = nil
+  ) {
     generation += 1
     snapshotGeneration += 1
     detailGeneration += 1
     searchTask?.cancel()
-    sourceID = id
-    mode = .files
+    place = destination
+    self.mode = mode
     clearFilters()
+    self.kind = kind
+    recordType = record
     rows = []
     total = 0
     detail = nil
-    selection = nil
+    selection = selected
     backStack = []
     changes = []
     facets = .empty
@@ -81,6 +110,7 @@ import SwiftUI
     Task { await refreshScope() }
   }
   func clearFilters() {
+    recordType = ""
     query = ""
     kind = ""
     tag = ""
@@ -123,9 +153,9 @@ import SwiftUI
       if !tag.isEmpty && !next.tags.contains(tag) { tag = "" }
       if !folder.isEmpty && !next.folders.contains(folder) { folder = "" }
       if !kind.isEmpty && !next.kinds.contains(where: { $0.kind == kind }) { kind = "" }
-      let history: [Change] = try await bridge.call("changes", current)
-      guard request == snapshotGeneration else { return }
-      changes = history
+      if !recordType.isEmpty && !next.records.contains(where: { $0.kind == recordType }) {
+        recordType = ""
+      }
       await loadRows()
     } catch {
       if request == snapshotGeneration && !Task.isCancelled {
@@ -138,7 +168,9 @@ import SwiftUI
     let request = generation
     var args = scope
     args["query"] = query
-    args["order"] = mode == .timeline ? "time" : "title"
+    args["order"] = place == .home || mode == .timeline ? "time" : "title"
+    if place == .home { args["limit"] = 5 }
+    if !recordType.isEmpty { args["recordType"] = recordType }
     if !kind.isEmpty { args["kind"] = kind }
     if !tag.isEmpty { args["tag"] = tag }
     if !folder.isEmpty { args["folder"] = folder }
@@ -146,11 +178,17 @@ import SwiftUI
     searching = true
     defer { if request == generation { searching = false } }
     do {
+      if mode == .changes && place != .home {
+        let history: [Change] = try await bridge.call("changes", scope)
+        if request == generation { changes = history }
+        return
+      }
+      if mode == .overview && place != .home { return }
       let page: PageResult = try await bridge.call("list", args)
       guard request == generation else { return }
       rows = append ? rows + page.rows : page.rows
       total = page.total
-      if !append {
+      if !append && place != .home {
         if let id = selection, rows.contains(where: { $0.id == id }) {
           await read(id)
         } else if mode == .files || mode == .timeline {
@@ -189,6 +227,19 @@ import SwiftUI
       }
     }
   }
+  func acceptFolders(_ urls: [URL]) -> Bool {
+    guard !disconnected && !loadingSource else { return false }
+    let folders = urls.filter {
+      $0.isFileURL && (try? $0.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true
+    }
+    guard !folders.isEmpty else {
+      error = "请从 Finder 拖入要浏览的文件夹。"
+      return false
+    }
+    let target = area ?? .unassigned
+    Task { for folder in folders { await add(folder, area: target) } }
+    return true
+  }
   func pickFolder() {
     let panel = NSOpenPanel()
     panel.title = "添加资料来源"
@@ -200,14 +251,17 @@ import SwiftUI
   }
   func sample() async {
     guard let root = Bundle.main.resourceURL else { return }
-    await add(root.appendingPathComponent("Demo"), name: "潮汐观测站（示例）")
+    await add(root.appendingPathComponent("Demo"), name: "潮汐观测站（示例）", area: .work)
   }
-  func add(_ url: URL, name: String? = nil, driveDesktop: Bool = false) async {
+  func add(_ url: URL, name: String? = nil, driveDesktop: Bool = false, area: ResourceArea? = nil)
+    async
+  {
     guard !loadingSource else { return }
     loadingSource = true
     defer { loadingSource = false }
     var params: [String: Any] = ["path": url.path, "driveDesktop": driveDesktop]
     params["name"] = name
+    params["area"] = (area ?? self.area)?.rawValue
     do {
       let id: String = try await bridge.call("add", params)
       sources = try await bridge.call("library")
@@ -215,7 +269,7 @@ import SwiftUI
     } catch { self.error = error.localizedDescription }
   }
   func refresh() async {
-    let ids = sourceID.map { [$0] } ?? sources.map(\.id)
+    let ids = scopedSources.map(\.id)
     var added = 0
     var modified = 0
     var removed = 0
@@ -234,10 +288,13 @@ import SwiftUI
         ? "已刷新 · 新增 \(added)，修改 \(modified)，移除 \(removed)" : problems.joined(separator: " · ")
     } catch { self.error = error.localizedDescription }
   }
-  func save(_ s: LibrarySource, name: String, auto: Bool, excludes: [String]) async -> Bool {
+  func save(_ s: LibrarySource, name: String, area: ResourceArea, auto: Bool, excludes: [String])
+    async -> Bool
+  {
     do {
       let _: ScanResult = try await bridge.call(
-        "settings", ["sid": s.id, "name": name, "auto": auto, "excludes": excludes])
+        "settings",
+        ["sid": s.id, "name": name, "area": area.rawValue, "auto": auto, "excludes": excludes])
       await reload()
       return true
     } catch {

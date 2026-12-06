@@ -14,6 +14,9 @@ CREATE TABLE IF NOT EXISTS docs(
  modified REAL NOT NULL, bytes INTEGER NOT NULL, title TEXT NOT NULL, kind TEXT NOT NULL, summary TEXT NOT NULL,
  body TEXT NOT NULL, intrinsic TEXT NOT NULL, tags TEXT NOT NULL, meta TEXT NOT NULL, warning TEXT NOT NULL,
  terms TEXT NOT NULL, UNIQUE(sid,rel));
+CREATE INDEX IF NOT EXISTS doc_title ON docs(title COLLATE NOCASE,rel,id);
+CREATE INDEX IF NOT EXISTS source_title ON docs(sid,title COLLATE NOCASE,rel,id);
+CREATE INDEX IF NOT EXISTS doc_key ON docs(sid,json_extract(meta,'$.key')) WHERE json_extract(meta,'$.key') IS NOT NULL;
 CREATE INDEX IF NOT EXISTS doc_time ON docs(sid,modified DESC);
 CREATE VIRTUAL TABLE IF NOT EXISTS search USING fts5(terms,content='docs',content_rowid='id',tokenize='trigram');
 CREATE TRIGGER IF NOT EXISTS doc_insert AFTER INSERT ON docs BEGIN
@@ -162,7 +165,8 @@ export async function scan(
       const before = remaining.get(rel);
       remaining.delete(rel);
       const upgraded =
-        before?.kind === "drivefile" && fileFormat({ name: rel }).kind !== "drivefile";
+        (before?.kind === "drivefile" || before?.kind === "file") &&
+        fileFormat({ name: rel }).kind !== "drivefile";
       if (stamp === before?.stamp && !upgraded) {
         stats.reused++;
         continue;

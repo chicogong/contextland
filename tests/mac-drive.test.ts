@@ -186,11 +186,15 @@ describe("Google Drive and portable context", () => {
   );
   it("leaves unsupported and oversized cloud files discoverable without downloading their bytes", async () => {
     drive.docs.push(file("unknown", "样本.bin", "application/octet-stream"));
+    drive.docs.push(file("movie", "海岸.mov", "video/quicktime"));
     drive.docs.push({
       ...file("large", "超限.png", "image/png"),
       size: String(32 * 1024 * 1024 + 1),
     });
     await add();
+    const [movie] = await list({ kind: "video" });
+    expect((await detail(movie.id)).file).toBeNull();
+    await expect(read(movie.id)).rejects.toThrow("格式");
     await expect(read((await list({ kind: "drivefile" }))[0].id)).rejects.toThrow("格式");
     await expect(read((await list({ query: "超限" }))[0].id)).rejects.toThrow("上限");
     expect(drive.reads).toEqual([]);

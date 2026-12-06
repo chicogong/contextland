@@ -164,6 +164,7 @@ func test(cloud: Bool) throws {
   _ = try expect("AXButton", "浏览示例资料")
   if !cloud {
     _ = try expect("AXButton", "连接 Google Drive")
+    app.activate(options: [.activateAllWindows])
     try screenshot("welcome")
     try press("AXButton", "连接 Google Drive")
     try press("AXRadioButton", "云端账号")
@@ -207,6 +208,9 @@ func test(cloud: Bool) throws {
     try press("AXButton", "保存")
     _ = try expect("AXStaticText", "手动刷新")
     print("PASS · 来源设置写入并显示手动刷新")
+    try key(18, flags: .maskCommand)
+    try press("AXButton", "浏览个人分区")
+    _ = try expect("AXStaticText", "此范围还没有资料")
     try press("AXButton", "连接 Google Drive")
     try press("AXRadioButton", "桌面同步目录")
     _ = try expect("AXStaticText", "DesktopFixture")
@@ -236,6 +240,47 @@ func test(cloud: Bool) throws {
       "导出文件缺少判断、引文或原件链接"
     )
     print("PASS · 空库与侧栏 Drive 入口、云端登录选项、原生目录选择、Drive 原件链接、编辑与保存可追溯 Markdown")
+
+    for file in ["北堤延时摄影.mov", "交班访谈.wav", "仪器校准资料.zip"] {
+      try Data().write(to: drive.appendingPathComponent(file))
+    }
+    try press("AXButton", "来源设置")
+    let nameField = try expect("AXTextField", drive.lastPathComponent)
+    try require(
+      AXUIElementSetAttributeValue(nameField, "AXFocused" as CFString, kCFBooleanTrue) == .success,
+      "无法命名测试来源")
+    try key(0, flags: .maskCommand)
+    try typeText(nameField, "北堤现场手记")
+    try press("AXButton", "保存")
+    _ = try expect("AXStaticText", "北堤现场手记")
+    try key(15, flags: .maskCommand)
+    _ = try expect("AXStaticText", "5 项")
+    try key(18, flags: .maskCommand)
+    _ = try expect("AXButton", "浏览个人分区")
+    _ = try expect("AXButton", "决策")
+    _ = try expect("AXStaticText", "最近更新")
+    _ = try expect("AXButton", "浏览视频")
+    try screenshot("library-home")
+    try press("AXButton", "浏览视频")
+    _ = try expect("AXStaticText", "北堤延时摄影.mov")
+    _ = try expect("AXButton", "在 Finder 中显示原件")
+    try key(18, flags: .maskCommand)
+    try press("AXButton", "浏览工作分区")
+    _ = try expect("AXStaticText", "6 项")
+    try key(18, flags: .maskCommand)
+    _ = try expect("AXButton", "浏览个人分区")
+    try key(3, flags: .maskCommand)
+    let _: Bool = try wait("从主页直接搜索") {
+      guard let field = find("AXTextField", "搜索资料"), attr(field, "AXFocused") as? Bool == true
+      else { return nil }
+      return true
+    }
+    try typeText(try expect("AXTextField", "搜索资料"), "北堤观测点的选择")
+    _ = try expect("AXStaticText", "rec_north_pier")
+    try key(24, flags: .maskCommand)
+    _ = try expect("AXMenuButton", "125")
+    try key(29, flags: .maskCommand)
+    print("PASS · 主页、从分区添加来源、工作分区范围、跨库搜索和原生阅读缩放")
 
     return
   }
@@ -280,7 +325,7 @@ func test(cloud: Bool) throws {
   request.recognitionLevel = .fast
   request.usesLanguageCorrection = false
   request.minimumTextHeight = 0.004
-  request.regionOfInterest = CGRect(x: 0.53, y: 0.12, width: 0.4, height: 0.44)
+  request.regionOfInterest = CGRect(x: 0.3, y: 0, width: 0.7, height: 1)
   // A cold Vision model can take longer to load than Quick Look takes to draw the first page.
   var attempts = 0
   let deadline = Date().addingTimeInterval(65)

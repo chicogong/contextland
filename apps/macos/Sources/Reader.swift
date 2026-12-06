@@ -4,6 +4,8 @@ import SwiftUI
 
 struct Reader: View {
   @ObservedObject var model: LibraryModel
+  @GestureState private var magnification: CGFloat = 1
+  private var textOrImageZoom: Double { min(2, max(0.75, model.zoom * magnification)) }
   var body: some View {
     if let d = model.detail {
       VStack(alignment: .leading, spacing: 0) {
@@ -15,9 +17,21 @@ struct Reader: View {
               Image(systemName: "chevron.backward")
             }.buttonStyle(.borderless).accessibilityLabel("返回上一份资料")
           }
-          Image(systemName: fileSymbol(d.item.kind)).foregroundStyle(Color.land)
+          Image(systemName: fileSymbol(d.item.kind)).foregroundStyle(Color.accentColor)
           Text(kindName(d.item.kind)).font(.callout.weight(.medium))
           Spacer()
+          if !d.item.metadataOnly && d.item.kind != "office" {
+            Menu {
+              Button("放大阅读") { model.setZoom(model.zoom + 0.25) }
+              Button("缩小阅读") { model.setZoom(model.zoom - 0.25) }
+              Button("实际大小") { model.setZoom(1) }
+            } label: {
+              Text(model.zoom, format: .percent.precision(.fractionLength(0))).monospacedDigit()
+            }
+            .menuStyle(.borderlessButton).fixedSize().accessibilityLabel("阅读缩放").accessibilityValue(
+              Text(model.zoom, format: .percent)
+            ).help("阅读缩放（⌘＋ / ⌘－）")
+          }
           Button {
             model.copyReference(d)
           } label: {
@@ -37,7 +51,7 @@ struct Reader: View {
           VStack(alignment: .leading, spacing: 8) {
             HStack {
               if let url = model.originalURL(d) { Button("打开云端原件") { model.openOriginal(url) } }
-              if isCloud(d) && d.item.kind != "drivefile" {
+              if isCloud(d) && !d.item.metadataOnly {
                 Button(downloadLabel(d)) {
                   Task { await model.readCloud(d) }
                 }.disabled(model.readingCloud != nil)
@@ -59,13 +73,13 @@ struct Reader: View {
               Text(d.item.warning).font(.caption).foregroundStyle(.secondary)
             }
           }.padding(.horizontal, 22).padding(.vertical, 12)
-          PDFReader(path: file, version: d.item.modified).frame(
+          PDFReader(path: file, version: d.item.modified, zoom: model.zoom).frame(
             maxWidth: .infinity, maxHeight: .infinity)
           tagsFooter(d)
         } else {
           ScrollView {
             VStack(alignment: .leading, spacing: 17) {
-              Text(d.item.title).font(.system(size: 29, weight: .semibold, design: .serif))
+              Text(d.item.title).font(.title.bold())
                 .textSelection(.enabled)
               fileLine(d)
               if !d.item.warning.isEmpty {
@@ -77,14 +91,22 @@ struct Reader: View {
                   .caption)
               }
               Divider()
-              if d.item.visualPreview, let file = d.file {
-                NativeFilePreview(path: file, stamp: d.stamp, isImage: d.item.kind == "image")
+              if d.item.metadataOnly && !isCloud(d) {
+                Button("在 Finder 中显示原件", systemImage: "folder") {
+                  Task { await model.reveal(d.item.id) }
+                }
+              } else if d.item.visualPreview, let file = d.file {
+                NativeFilePreview(
+                  path: file, stamp: d.stamp, isImage: d.item.kind == "image", zoom: textOrImageZoom
+                )
               } else if d.item.visualPreview && !isCloud(d) && d.meta.onlineOnly != true {
                 Text("原件暂时无法读取。请检查来源是否在线，再按 ⌘R 刷新。").foregroundStyle(.secondary)
               } else if ["markdown", "record"].contains(d.item.kind) {
-                MarkdownBody(text: d.body, title: d.item.title)
+                MarkdownBody(text: d.body, title: d.item.title, zoom: textOrImageZoom)
               } else if !d.body.isEmpty {
-                Text(String(d.body.prefix(90000))).font(.body).lineSpacing(5).textSelection(
+                Text(String(d.body.prefix(90000))).font(
+                  .system(size: NSFont.systemFontSize * textOrImageZoom)
+                ).lineSpacing(5).textSelection(
                   .enabled)
               }
               if d.body.count > 90000 && !isCloud(d) {
@@ -101,7 +123,13 @@ struct Reader: View {
               maxWidth: 790, alignment: .leading
             )
             .frame(maxWidth: .infinity, alignment: .leading)
-          }.id(d.item.id)
+          }.simultaneousGesture(
+            MagnifyGesture().updating($magnification) { value, scale, _ in
+              scale = value.magnification
+            }
+            .onEnded { model.setZoom(model.zoom * $0.magnification) },
+            including: d.item.kind == "office" || d.item.metadataOnly ? .none : .all
+          ).id(d.item.id)
         }
       }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading).background(
         Color.paper)
@@ -139,7 +167,7 @@ struct Reader: View {
     return d.meta.contentLoaded == true ? "重新读取正文" : "读取正文并索引"
   }
   private func cloudStatus(_ d: Detail) -> String {
-    if d.item.kind == "drivefile" { return "已索引名称和路径。此格式可打开云端原件查看。" }
+    if d.item.metadataOnly { return "已索引名称和路径。此格式可打开云端原件查看。" }
     if d.item.visualPreview {
       return d.file == nil ? "已索引名称和路径。下载后可在此查看内容。" : "此版本已缓存，可离线预览。可按名称、路径或标签检索。"
     }
@@ -198,7 +226,7 @@ struct Reader: View {
       }
       if !d.item.tags.isEmpty {
         Text(d.item.tags.map { "#" + $0 }.joined(separator: "    ")).font(.callout).foregroundStyle(
-          Color.land
+          Color.accentColor
         ).textSelection(.enabled)
       }
     }.padding(12)
@@ -206,10 +234,11 @@ struct Reader: View {
 }
 struct PDFReader: NSViewRepresentable {
   let path: String
-  let version: Double
+  let version, zoom: Double
   class Coordinator {
     var path = ""
     var version: Double = -1
+    var zoom = -1.0
   }
   func makeCoordinator() -> Coordinator { Coordinator() }
   func makeNSView(context: Context) -> PDFView {
@@ -225,7 +254,12 @@ struct PDFReader: NSViewRepresentable {
       context.coordinator.path = path
       context.coordinator.version = version
       view.document = PDFDocument(url: URL(fileURLWithPath: path))
+      context.coordinator.zoom = -1
+    }
+    if context.coordinator.zoom != zoom {
+      context.coordinator.zoom = zoom
       view.autoScales = true
+      if zoom != 1 { view.scaleFactor = view.scaleFactorForSizeToFit * zoom }
     }
   }
 }

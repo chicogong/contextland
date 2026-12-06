@@ -48,6 +48,22 @@ try {
   }
   const sid = await timed("initialIndexMs", () => rpc.call("add", { path: source }));
   assert.equal((await rpc.call("list", { sid })).total, size);
+  const inventory = await timed("firstFacetsMs", () => rpc.call("facets", { sid }));
+  assert(inventory.kinds.some((item) => item.count === size));
+  for (const [metric, method] of [
+    ["repeatFacetsMedianMs", "facets"],
+    ["firstPageMedianMs", "list"],
+  ]) {
+    const samples = [];
+    for (let i = 0; i < 21; i++) {
+      const start = performance.now();
+      const page = await rpc.call(method, { sid });
+      samples.push(performance.now() - start);
+      if (method === "facets") assert.deepEqual(page.kinds, inventory.kinds);
+      else assert.equal(page.total, size);
+    }
+    metrics[metric] = Number(samples.sort((a, b) => a - b)[10].toFixed(3));
+  }
   for (const [key, q] of [
     ["oneCharMs", "塔"],
     ["twoCharMs", "灯塔"],

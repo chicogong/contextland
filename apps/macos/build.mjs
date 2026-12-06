@@ -124,7 +124,7 @@ try {
     sensitivity: "internal",
   };
   await writeFile(join(demo, "sources", "现场摘记.yaml"), `${JSON.stringify(manifest, null, 2)}\n`);
-  run(join(stage, "artwork"), [stage, join(demo, "手册", "潮位观测表.pdf")]);
+  run(join(stage, "artwork"), [join(demo, "手册", "潮位观测表.pdf")]);
   for (const [rel, day] of Object.entries({
     "records/北堤观测点.md": "2026-06-08",
     "手册/潮位观测表.pdf": "2026-06-07",
@@ -136,6 +136,22 @@ try {
     const timestamp = new Date(`${day}T04:00:00Z`);
     await utimes(join(demo, rel), timestamp, timestamp);
   }
+  const iconset = join(stage, "ContextLand.iconset");
+  await mkdir(iconset);
+  for (const size of [16, 32, 128, 256, 512]) {
+    for (const scale of [1, 2]) {
+      const pixels = String(size * scale);
+      const file = `icon_${size}x${size}${scale === 2 ? "@2x" : ""}.png`;
+      run("sips", [
+        "-z",
+        pixels,
+        pixels,
+        join(repo, "assets/contextland.png"),
+        "--out",
+        join(iconset, file),
+      ]);
+    }
+  }
   run("iconutil", [
     "-c",
     "icns",
@@ -143,7 +159,6 @@ try {
     "-o",
     join(res, "ContextLand.icns"),
   ]);
-  await cp(join(stage, "Land.png"), join(res, "Land.png"));
   const swiftFiles = (await readdir(join(here, "Sources")))
     .filter((f) => f.endsWith(".swift"))
     .sort()

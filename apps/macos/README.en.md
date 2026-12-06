@@ -4,6 +4,15 @@
 
 Use the Mac app to look up a source, check the original and save a decision that a colleague or agent can verify. The Mac interface is in Simplified Chinese.
 
+## Download and explore Home
+
+[Download Mac 0.3.0 for Apple silicon](https://github.com/chicogong/contextland/releases/download/mac-v0.3.0/ContextLand-Mac-0.3.0-arm64.zip), unzip it and move ContextLand.app to Applications. The download requires macOS 14 or later. It is ad-hoc signed and has not been notarized by Apple. You can also build from source below.
+
+- Press ⌘1 for Home. Open an area before adding a folder, dropping folders from Finder or connecting Drive to assign that source to Personal, Family, Work or Learning. Move existing sources in **来源设置** (Source settings). Previous registrations appear in **待归类** (Unassigned).
+- Home opens recent files, media and existing record types such as decisions and preferences. Press ⌘2 for all files, or ⌘F to search the current scope.
+- Drag the native dividers to resize columns. Pinch to magnify text and images. PDFs use PDFKit. Use ⌘+, ⌘− and ⌘0 to zoom or reset. Office documents use Quick Look.
+- Large media files and archives appear by name and path. Open originals in Finder or Drive. Export a small Markdown record of selected evidence and review it before sharing through Git.
+
 ## Build and open the app
 
 Use macOS 14 or later, the Swift command line tools, Node.js 24, the pnpm version in the root `package.json` and rclone v1.75.2. Put rclone on your PATH or set `CONTEXTLAND_RCLONE` to its executable. From the repository root, run the following commands.
@@ -57,6 +66,7 @@ The Mac library, tags and readable SQLite search cache live in `~/Library/Applic
 pnpm check
 node scripts/smoke.mjs
 node apps/macos/Tools/package-smoke.mjs apps/macos/dist/ContextLand.app 10000
+node apps/macos/Tools/media-library-smoke.mjs apps/macos/dist/ContextLand.app
 node apps/macos/Tools/drive-package-smoke.mjs apps/macos/dist/ContextLand.app
 ```
 

@@ -13,12 +13,20 @@ import { type DriveAccess, DriveClient } from "./drive-client.js";
 import { cacheCloudFile, previewDir, previewPath, scanCloud } from "./drive-index.js";
 import { accountSchema, cloudSchema, desktopMounts, driveId } from "./drive-types.js";
 import { visualPreview } from "./file-format.js";
-import { cleanTags, Preferences } from "./preferences.js";
-import { changes, detail, facets, list, requireRow, searchOptions } from "./queries.js";
+import { areaSchema, cleanTags, Preferences } from "./preferences.js";
+import {
+  changes,
+  detail,
+  facets,
+  list,
+  requireRow,
+  scopeOptions,
+  searchOptions,
+} from "./queries.js";
 import { checkedPath, ignored } from "./scanner.js";
 
 const sourceArg = z.object({ sid: z.string() });
-const scope = z.object({ sid: z.string().optional() });
+
 const docArg = z.object({ id: z.number().int().positive() });
 export class BrowserService {
   private tail: Promise<unknown> = Promise.resolve();
@@ -31,6 +39,8 @@ export class BrowserService {
   private started = false;
   private cloudAttempt = new Map<string, number>();
   private closed = false;
+  private facetVersion = -1;
+  private facetCache = new Map<string, ReturnType<typeof facets>>();
   private index: ReturnType<typeof openIndex>;
   private constructor(
     private prefs: Preferences,
@@ -103,6 +113,7 @@ export class BrowserService {
         id: s.id,
         name: s.name,
         kind: s.kind,
+        area: s.area ?? "unassigned",
         provider: s.provider,
         root: s.root,
         auto: s.auto,
@@ -226,11 +237,15 @@ export class BrowserService {
       }
       case "drive-add":
         return this.write(async () => {
-          const { cloud, name } = z
-            .object({ cloud: cloudSchema, name: z.string().min(1).max(120) })
+          const { cloud, name, area } = z
+            .object({
+              cloud: cloudSchema,
+              name: z.string().min(1).max(120),
+              area: areaSchema.optional(),
+            })
             .parse(params);
           const before = this.prefs.library.sources;
-          const s = await this.prefs.addCloud(cloud, name);
+          const s = await this.prefs.addCloud(cloud, name, area);
           const stats = await this.refresh(s.id);
           if (stats.error) {
             const prior = before.find((p) => p.id === s.id);
@@ -285,10 +300,24 @@ export class BrowserService {
       }
       case "list":
         return list(db, searchOptions.parse(params));
-      case "facets":
-        return facets(db, scope.parse(params).sid);
+      case "facets": {
+        const scope = scopeOptions.parse(params);
+        // Writes commit through a separate SQLite connection. Invalidate only after commit.
+        const version = Number(db.prepare("PRAGMA data_version").get()?.data_version);
+        if (version !== this.facetVersion) {
+          this.facetCache.clear();
+          this.facetVersion = version;
+        }
+        const key = JSON.stringify([scope.sid ?? null, scope.sids?.slice().sort() ?? null]);
+        const cached = this.facetCache.get(key);
+        if (cached) return cached;
+        const result = facets(db, scope);
+        if (this.facetCache.size >= 32) this.facetCache.clear();
+        this.facetCache.set(key, result);
+        return result;
+      }
       case "changes":
-        return changes(db, scope.parse(params).sid);
+        return changes(db, scopeOptions.parse(params));
       case "detail": {
         const { id } = docArg.parse(params);
         const result = detail(db, id);
@@ -353,14 +382,15 @@ export class BrowserService {
       }
       case "add":
         return this.write(async () => {
-          const { path, name, driveDesktop } = z
+          const { path, name, driveDesktop, area } = z
             .object({
               path: z.string(),
               name: z.string().optional(),
               driveDesktop: z.boolean().default(false),
+              area: areaSchema.optional(),
             })
             .parse(params);
-          const s = await this.prefs.add(path, name, driveDesktop);
+          const s = await this.prefs.add(path, name, driveDesktop, area);
           await this.refresh(s.id);
           return s.id;
         });
@@ -369,7 +399,12 @@ export class BrowserService {
       case "settings":
         return this.write(async () => {
           const { sid, ...patch } = sourceArg
-            .extend({ name: z.string(), auto: z.boolean(), excludes: z.array(z.string()) })
+            .extend({
+              name: z.string(),
+              auto: z.boolean(),
+              excludes: z.array(z.string()),
+              area: areaSchema.optional(),
+            })
             .parse(params);
           await this.prefs.update(sid, patch);
           this.unwatch(sid);

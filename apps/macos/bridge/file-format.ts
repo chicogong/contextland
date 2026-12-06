@@ -25,6 +25,21 @@ export function fileFormat({ name, mimeType = "" }: { name: string; mimeType?: s
     return { kind: "gslides", extension: "txt" };
   if (mimeType.startsWith("application/vnd.google-apps."))
     return { kind: "drivefile", extension: "" };
+  const bySuffix = !mimeType || mimeType === "application/octet-stream";
+  if (mimeType.startsWith("video/") || (bySuffix && /^(mov|mp4|m4v|mkv|webm|avi)$/.test(ext)))
+    return { kind: "video", extension: "" };
+  if (mimeType.startsWith("audio/") || (bySuffix && /^(mp3|m4a|wav|flac|aac|ogg|aiff)$/.test(ext)))
+    return { kind: "audio", extension: "" };
+  if (
+    [
+      "application/zip",
+      "application/gzip",
+      "application/x-7z-compressed",
+      "application/x-tar",
+    ].includes(mimeType) ||
+    (bySuffix && /^(zip|7z|gz|tar|rar|bz2|xz)$/.test(ext))
+  )
+    return { kind: "archive", extension: "" };
   const native = previews.find(
     ([, suffix, mime]) =>
       mimeType === mime ||
