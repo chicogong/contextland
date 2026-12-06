@@ -1,0 +1,6 @@
+schema_version: 1
+id: ws_tide_example
+name: 潮汐观测站
+template: personal
+default_sensitivity: internal
+storage: default

@@ -7,6 +7,7 @@
     "node": ">=24"
   },
   "scripts": {
+    "mac:build": "node apps/macos/build.mjs",
     "build": "tsc -p tsconfig.build.json && node scripts/assets.mjs",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "lint": "biome check .",
@@ -22,6 +23,7 @@
     "@types/proper-lockfile": "4.1.4",
     "ajv": "8.20.0",
     "ajv-formats": "3.0.1",
+    "rolldown": "1.3.4",
     "typescript": "~5.9.3",
     "vitest": "5.1.2"
   }

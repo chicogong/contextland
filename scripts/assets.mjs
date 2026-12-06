@@ -15,7 +15,18 @@ for (const [name, model] of Object.entries(schemas)) {
   else if ((await readFile(target, "utf8")) !== encoded)
     throw new Error(`Stale ${name} schema. Run pnpm schemas:write.`);
 }
-for (const path of ["skills", "templates", "schemas", "README.md", "README.zh-CN.md", "LICENSE"]) {
-  await mkdir(file("packages/cli"), { recursive: true });
+await mkdir(file("packages/cli"), { recursive: true });
+for (const path of ["skills", "templates", "schemas", "LICENSE"]) {
   await cp(file(path), file(`packages/cli/${path}`), { recursive: true });
+}
+// The CLI tarball links back to guides and screenshots in the source repository.
+const blob = "https://github.com/chicogong/contextland/blob/main";
+const raw = "https://raw.githubusercontent.com/chicogong/contextland/main";
+for (const name of ["README.md", "README.zh-CN.md"]) {
+  const source = await readFile(file(name), "utf8");
+  const published = source.replace(
+    /(!?)\[([^\]\n]*)\]\(\.\/([\w./#-]+)\)/g,
+    (_, image, label, path) => `${image}[${label}](${image ? raw : blob}/${path})`,
+  );
+  await writeFile(file(`packages/cli/${name}`), published);
 }

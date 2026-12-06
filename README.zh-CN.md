@@ -2,9 +2,25 @@
 
 # ContextLand · 知识领地
 
-用 Markdown 保存可读的知识，用 Git 审阅修改，把原始资料放在自己控制的存储中。Codex 和 Claude Code 可以通过同一个 Skill 使用相同的记录和来源。
+交接时，下一位同事或 Agent 常会问，当时怎么决定的，依据在哪份原文里？用 ContextLand 在 Mac 上核对原件，把判断和证据一起存成 Markdown。团队可以用 Git 审阅修改，Codex 和 Claude Code 也可以检索同一份工作区。
 
-[English](https://github.com/chicogong/contextland#readme) · [开放格式](https://github.com/chicogong/contextland/blob/main/docs/specification.md) · [架构与决策](https://github.com/chicogong/contextland/blob/main/docs/architecture.md)
+[English](./README.md) · [Mac 使用与构建](./apps/macos/README.md) · [开放格式](./docs/specification.md) · [架构](./docs/architecture.md)
+
+## 从 Google Drive 原文到下一班的交接记录
+
+虚构的潮汐观测站要换班了。下一班该用哪个潮位基准，又该怎样复核？值班人打开 Google Drive 里的《交接约定》，找到两句话：“潮标采用北堤基准。”“值班人须二次核对。”下面两张截图来自实际运行的 Mac 客户端，展示同一份文档的交接过程。
+
+1. 在左栏点 **连接 Google Drive**。可以选择 Drive 桌面同步目录，也可以用只读权限登录云端，选定项目文件夹。云端先列出名称和路径。选中《交接约定》，点 **读取正文并索引**，就能在右栏阅读原文，也能按正文搜索。
+
+![Mac 客户端左栏显示「连接 Google Drive」，中栏选中《交接约定》，右栏显示潮位基准和复核要求的原文](./docs/images/drive-reader.png)
+
+2. 点 **整理为上下文**，写下“下一班继续使用北堤基准，交班前复核两次。”从原文摘录“值班人须二次核对。”应用会在已读取的正文中核对引文。预览后，把 Markdown 保存到工作区的 `records/`。记录随附云端原件链接、Drive 文件 ID、索引时的修改时间，以及此次读取内容的 SHA-256。
+
+![Markdown 预览显示下一班的判断、核对过的引文、Google 原件链接，以及复制给 Agent 和保存按钮](./docs/images/context-record.png)
+
+3. 下一班或其 Agent 在同一工作区运行 `contextland search "北堤基准" --json` 即可找到记录，再用 `contextland get <记录ID> --json` 读取判断和依据。转发 Markdown 也会分享其中的摘录。要打开 Google 原件，接收人仍需有自己的 Drive 访问权限。
+
+Mac 客户端 0.2.0 可在 macOS 14 及以上从源码构建，也支持本机文件夹、Git 工作树和已有 ContextLand 工作区。下方单独提供 CLI 0.1.1 安装包。[Mac 构建步骤与文件支持范围](./apps/macos/README.md)
 
 ## 建立知识库
 

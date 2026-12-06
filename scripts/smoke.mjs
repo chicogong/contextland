@@ -68,6 +68,10 @@ try {
       );
       const [packed] = Object.values(packResult);
       spec = join(tmp, packed.filename);
+      for (const guide of ["README.md", "README.zh-CN.md"]) {
+        const markdown = run("tar", ["-xOzf", spec, `package/${guide}`]);
+        assert.doesNotMatch(markdown, /\]\(\.\//, `Repository-relative link in packed ${guide}`);
+      }
     }
     const files = run("tar", ["-tzf", spec])
       .split(/\r?\n/)
