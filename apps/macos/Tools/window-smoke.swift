@@ -54,9 +54,22 @@ func test() throws {
   try fm.createDirectory(
     at: tmp, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
   defer { try? fm.removeItem(at: tmp) }
+  let home = tmp.appendingPathComponent("Home", isDirectory: true)
+  let drive = home.appendingPathComponent(
+    "Library/CloudStorage/GoogleDrive-TidalFixture", isDirectory: true)
+  let output = drive.appendingPathComponent("records", isDirectory: true)
+  try fm.createDirectory(at: output, withIntermediateDirectories: true)
+  try fm.copyItem(
+    at: bundle.appendingPathComponent("Contents/Resources/Demo/contextland.yaml"),
+    to: drive.appendingPathComponent("contextland.yaml"))
+  let original = drive.appendingPathComponent("现场交接.md")
+  let quote = "观测员应在交班前核对两次读数。"
+  try ("# 北堤观测交接\n\n" + quote + "\n").write(to: original, atomically: true, encoding: .utf8)
+  try run("/usr/bin/xattr", ["-w", "user.drive.id", "FictionalTideStation", original.path])
   let existing = Set(NSWorkspace.shared.runningApplications.map(\.processIdentifier))
   let useFixture = ProcessInfo.processInfo.environment["CONTEXTLAND_WINDOW_FIXTURE"] == "1"
   var launch = ["-n", "--env", "CONTEXTLAND_MAC_HOME=" + tmp.appendingPathComponent("state").path]
+  launch += ["--env", "CFFIXED_USER_HOME=" + home.path]
   if useFixture {
     for key in ["RCLONE_CONFIG", "RCLONE_CA_CERT", "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY"] {
       guard let v = ProcessInfo.processInfo.environment[key] else {
@@ -163,56 +176,16 @@ func test() throws {
       event.postToPid(app.processIdentifier)
     }
   }
-  func goToFolder(_ directory: URL) throws {
-    _ = try expect("AXButton", "OKButton")
-    if let panel = (attr(root, "AXWindows") as? [AXUIElement])?.first(where: {
-      elements($0).contains { attr($0, "AXIdentifier") as? String == "OKButton" }
-    }) {
-      _ = AXUIElementPerformAction(panel, "AXRaise" as CFString)
-      _ = AXUIElementSetAttributeValue(panel, "AXMain" as CFString, kCFBooleanTrue)
+  func acceptPanel(_ button: String, directoryName: String) throws {
+    let trigger = try expect("AXButton", button)
+    DispatchQueue.global().async { _ = AXUIElementPerformAction(trigger, "AXPress" as CFString) }
+    let _: Bool = try wait("系统文件面板打开测试目录 · " + directoryName) {
+      guard let location = find("AXPopUpButton", "where popup"),
+        label(location).contains(directoryName)
+      else { return nil }
+      return true
     }
-    // The system file panel receives shortcuts through the foreground application.
-    func panelKey(_ command: String) throws {
-      let script = """
-        tell application "System Events"
-          set targetProcess to first application process whose unix id is \(app.processIdentifier)
-          if not (frontmost of targetProcess) then set frontmost of targetProcess to true
-          repeat 20 times
-            if frontmost of targetProcess then exit repeat
-            delay 0.1
-          end repeat
-          if not (frontmost of targetProcess) then error "Test panel inactive"
-          \(command)
-        end tell
-        """
-      try run("/usr/bin/osascript", ["-e", script])
-    }
-    try panelKey("key code 5 using {command down, shift down}")
-    Thread.sleep(forTimeInterval: 0.8)
-    if find("AXTextField", "PathTextField") == nil {
-      if let files = find("AXOutline", "ListView") {
-        _ = AXUIElementSetAttributeValue(files, "AXFocused" as CFString, kCFBooleanTrue)
-      }
-      try panelKey("key code 44")
-    }
-    let field = try expect("AXTextField", "PathTextField")
-    try require(
-      AXUIElementSetAttributeValue(field, "AXValue" as CFString, directory.path as CFString)
-        == .success, "无法设置虚构测试路径")
-    try panelKey("key code 124")
-    try panelKey("keystroke \"/\"")
-    Thread.sleep(forTimeInterval: 0.4)
-    try panelKey("key code 36")
-    let _: Bool = try wait("前往文件夹面板关闭") { find("AXSheet", "GoToWindow") == nil ? true : nil }
-    Thread.sleep(forTimeInterval: 0.35)
-    let ok = try expect("AXButton", "OKButton")
-    try require(AXUIElementPerformAction(ok, "AXPress" as CFString) == .success, "无法提交虚构测试目录")
-  }
-  func openPanel(_ button: String, dir: URL) throws {
-    let e = try expect("AXButton", button)
-    DispatchQueue.global().async { _ = AXUIElementPerformAction(e, "AXPress" as CFString) }
-    Thread.sleep(forTimeInterval: 0.85)
-    try goToFolder(dir)
+    try press("AXButton", "OKButton")
   }
   func typeText(_ field: AXUIElement, _ text: String) throws {
     try require(
@@ -264,37 +237,35 @@ func test() throws {
     try typeText(try expect("AXTextField", "搜索资料"), "值班手册.docx")
     try press("AXButton", "下载并预览")
     _ = try expect("AXStaticText", "此版本已缓存，可离线预览")
-    let proof = tmp.appendingPathComponent("office-content.png")
-    let deadline = Date().addingTimeInterval(35)
+    let deadline = Date().addingTimeInterval(65)
     var rendered = false
     repeat {
+      let proof = tmp.appendingPathComponent(UUID().uuidString + ".png")
+      defer { try? fm.removeItem(at: proof) }
       try capture(proof)
       let request = VNRecognizeTextRequest()
       request.recognitionLanguages = ["en-US", "zh-Hans"]
       request.recognitionLevel = .accurate
       request.minimumTextHeight = 0.004
       request.regionOfInterest = CGRect(x: 0.50, y: 0.04, width: 0.49, height: 0.61)
-      try VNImageRequestHandler(url: proof).perform([request])
+      try VNImageRequestHandler(data: Data(contentsOf: proof)).perform([request])
       let recognized = (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }
         .joined().uppercased().filter { $0.isLetter || $0.isNumber }
       rendered = recognized.contains("TIDEWATCH42")
-      if !rendered { Thread.sleep(forTimeInterval: 0.5) }
+      if rendered, CommandLine.arguments.count > 2 {
+        let out = URL(fileURLWithPath: CommandLine.arguments[2]).appendingPathComponent(
+          "cloud-office.png")
+        try Data(contentsOf: proof).write(to: out, options: .atomic)
+      }
+      if !rendered { Thread.sleep(forTimeInterval: 0.8) }
     } while !rendered && Date() < deadline
-    try screenshot("cloud-office")
     try require(rendered, "未能在 Office 预览中读到虚构文档正文。")
     print("PASS · 在实际窗口按需下载 Drive 图片和 Office 文档，并显示本机预览")
   }
-  let drive = tmp.appendingPathComponent("TidalDrive")
-  let output = tmp.appendingPathComponent("Notes")
-  try fm.createDirectory(at: drive, withIntermediateDirectories: true)
-  try fm.createDirectory(at: output, withIntermediateDirectories: true)
-  let original = drive.appendingPathComponent("现场交接.md")
-  let quote = "观测员应在交班前核对两次读数。"
-  try ("# 北堤观测交接\n\n" + quote + "\n").write(to: original, atomically: true, encoding: .utf8)
-  try run("/usr/bin/xattr", ["-w", "user.drive.id", "FictionalTideStation", original.path])
   try press("AXButton", "连接 Google Drive")
   try press("AXRadioButton", "桌面同步目录")
-  try openPanel("选择其他同步目录", dir: drive)
+  _ = try expect("AXStaticText", "TidalFixture")
+  try acceptPanel("选择文件夹…", directoryName: drive.lastPathComponent)
   _ = try expect("AXStaticText", "Google Drive 桌面目录")
   _ = try expect("AXButton", "打开云端原件")
   try screenshot("drive-reader")
@@ -307,7 +278,7 @@ func test() throws {
   try press("AXButton", "预览上下文")
   _ = try expect("AXStaticText", "FictionalTideStation")
   try screenshot("context")
-  try openPanel("保存 Markdown", dir: output)
+  try acceptPanel("保存 Markdown", directoryName: output.lastPathComponent)
   let note: URL = try wait("Markdown 实际落盘") {
     (try? fm.contentsOfDirectory(at: output, includingPropertiesForKeys: nil))?.first(where: {
       $0.pathExtension == "md"

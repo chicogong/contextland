@@ -114,6 +114,21 @@ struct ContextNoteSheet: View {
       save.title = "保存上下文记录"
       save.allowedContentTypes = [UTType(filenameExtension: "md") ?? .plainText]
       save.canCreateDirectories = true
+      if let source = model.sources.first(where: {
+        $0.id == detail.item.sid && $0.kind == "contextland"
+      }) {
+        let root = URL(fileURLWithPath: source.root, isDirectory: true).standardizedFileURL
+        let records = root.appendingPathComponent("records", isDirectory: true)
+        let values = try? records.resourceValues(forKeys: [
+          .isDirectoryKey, .isSymbolicLinkKey, .isWritableKey,
+        ])
+        if root.path
+          != Bundle.main.resourceURL?.appendingPathComponent("Demo").standardizedFileURL.path,
+          values?.isDirectory == true, values?.isSymbolicLink == false, values?.isWritable == true
+        {
+          save.directoryURL = records
+        }
+      }
       save.nameFieldStringValue =
         String(
           draft.title.replacingOccurrences(of: "/", with: "／").replacingOccurrences(
