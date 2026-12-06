@@ -20,14 +20,20 @@ At a fictional tide station, the incoming shift needs to know which reference le
 
 3. From that workspace, the next shift or its agent can run `contextland search "北堤基准" --json` to find the decision, then `contextland get <record-id> --json` to read the evidence. The excerpt travels with the Markdown file. Opening the original still requires the recipient’s own Google Drive access.
 
-Build Mac 0.2.0 from source on macOS 14 or later. It also browses local folders, Git working trees and existing ContextLand workspaces. The separate CLI download below is version 0.1.1. [Mac build instructions and supported file types](./apps/macos/README.en.md)
+Build Mac 0.2.1 from source on macOS 14 or later. It also browses local folders, Git working trees and existing ContextLand workspaces. The separate CLI download below is version 0.1.1. [Mac build instructions and supported file types](./apps/macos/README.en.md)
+
+### When only the filename appears
+
+Drive lists a folder before downloading any files. Select a photo or a Word, Excel or PowerPoint document and click **下载并预览** (Download and preview). The current version is available offline after a successful download. For a Google Doc, click **读取正文并索引** (Read and index text) to search or quote its words. In a workspace, follow a record to its source manifest or see which records refer to that source. [File relationships, flow and folder layout](./docs/architecture.md) · [Product roadmap](./docs/roadmap.md)
+
+![The downloaded tide-station image is visible in the reader, including the water-level readings. The cloud status indicates that this version is available offline.](./docs/images/drive-image-preview.png)
 
 ## Start a workspace
 
-Use Node.js 24 or newer and Git 2.36 or newer. Download `contextland-0.1.1.tgz` from the GitHub release. Run these commands from the download directory and use your usual Git author identity. [Download v0.1.1](https://github.com/chicogong/contextland/releases/download/v0.1.1/contextland-0.1.1.tgz)
+Use Node.js 24+ and Git 2.36+. The released npm tarball is hosted on GitHub Releases. Install it by URL, or download it and run `npm install -g ./contextland-0.1.1.tgz`. Use your usual Git author identity. [CLI v0.1.1 release](https://github.com/chicogong/contextland/releases/tag/v0.1.1)
 
 ```sh
-npm install -g ./contextland-0.1.1.tgz
+npm install -g https://github.com/chicogong/contextland/releases/download/v0.1.1/contextland-0.1.1.tgz
 contextland --version
 contextland init ./research --template personal
 cd research

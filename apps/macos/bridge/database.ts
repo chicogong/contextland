@@ -4,6 +4,7 @@ import { basename, dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { desktopFiles, placeholder } from "./desktop-files.js";
 import { webLink } from "./drive-types.js";
+import { fileFormat } from "./file-format.js";
 import type { LibrarySource } from "./preferences.js";
 import { type Content, inspect, rootIdentity, walk } from "./scanner.js";
 
@@ -116,14 +117,16 @@ export async function scan(
 ) {
   const sid = source.id;
   const previous = db.prepare("SELECT identity,error FROM scans WHERE sid=?").get(sid);
-  const lookup = db.prepare("SELECT rel,stamp FROM docs WHERE sid=? AND rel=?");
+  const lookup = db.prepare("SELECT rel,stamp,kind FROM docs WHERE sid=? AND rel=?");
   const candidates =
     touched && previous && !previous.error
       ? [...touched].flatMap((path) => lookup.all(sid, path))
       : [];
   const targeted = touched && candidates.length > 0 && candidates.length === touched.size;
-  const old = targeted ? candidates : db.prepare("SELECT rel,stamp FROM docs WHERE sid=?").all(sid);
-  const remaining = new Map(old.map((r) => [String(r.rel), String(r.stamp)]));
+  const old = targeted
+    ? candidates
+    : db.prepare("SELECT rel,stamp,kind FROM docs WHERE sid=?").all(sid);
+  const remaining = new Map(old.map((r) => [String(r.rel), r]));
   const write =
     db.prepare(`INSERT INTO docs(sid,rel,stamp,modified,bytes,title,kind,summary,body,intrinsic,tags,meta,warning,terms)
     VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(sid,rel) DO UPDATE SET stamp=excluded.stamp,modified=excluded.modified,
@@ -158,7 +161,9 @@ export async function scan(
         [s.dev, s.ino, s.size, s.mtimeNs, s.ctimeNs].join(":");
       const before = remaining.get(rel);
       remaining.delete(rel);
-      if (stamp === before) {
+      const upgraded =
+        before?.kind === "drivefile" && fileFormat({ name: rel }).kind !== "drivefile";
+      if (stamp === before?.stamp && !upgraded) {
         stats.reused++;
         continue;
       }
@@ -167,14 +172,14 @@ export async function scan(
         ? placeholder(rel)
         : await inspect(source, rel, bytes, pdfTool);
       if (fact) {
-        if (fact.onlineOnly && before) {
+        if (fact.onlineOnly && before && !upgraded) {
           const cached = db
             .prepare(
               "SELECT title,body,kind,intrinsic,meta FROM docs WHERE sid=? AND rel=? AND modified=? AND bytes=?",
             )
             .get(sid, rel, Number(s.mtimeMs) / 1000, bytes);
           const cachedMeta = cached ? JSON.parse(String(cached.meta)) : undefined;
-          const [oldDevice, oldInode] = before.split(":").slice(-5, -3);
+          const [oldDevice, oldInode] = String(before.stamp).split(":").slice(-5, -3);
           const sameFile =
             fact.driveID && cachedMeta?.driveID
               ? fact.driveID === cachedMeta.driveID
@@ -202,6 +207,10 @@ export async function scan(
         bytes,
         ...fields(content, rel, source.labels[rel] || []),
       );
+      if (stamp === before?.stamp) {
+        stats.reused++;
+        continue;
+      }
       const action = before === undefined ? "added" : "modified";
       stats[action]++;
       change.run(sid, rel, action, time);

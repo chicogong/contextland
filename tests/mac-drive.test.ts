@@ -1,18 +1,28 @@
 import { randomUUID } from "node:crypto";
-import { mkdir, mkdtemp, realpath, rename, rm, writeFile } from "node:fs/promises";
+import {
+  access,
+  mkdir,
+  mkdtemp,
+  readFile,
+  realpath,
+  rename,
+  rm,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as desktopMetadata from "../apps/macos/bridge/desktop-files.js";
 import type { DriveAccess } from "../apps/macos/bridge/drive-client.js";
 import {
   type Account,
   desktopMounts,
-  driveFormat,
   folderMime,
   pointer,
   type RemoteFile,
 } from "../apps/macos/bridge/drive-types.js";
+import { fileFormat } from "../apps/macos/bridge/file-format.js";
 import { BrowserService } from "../apps/macos/bridge/service.js";
 import { parseEntry } from "../packages/core/src/catalog.js";
 
@@ -134,7 +144,71 @@ describe("Google Drive and portable context", () => {
     expect(await service.call("library")).toMatchObject([
       { kind: "drive", provider: "drive-cloud", count: 5 },
     ]);
-    await expect(read(rows.filter((r) => r.kind === "drivefile")[0].id)).rejects.toThrow("格式");
+    expect(await detail(rows.filter((r) => r.kind === "image")[0].id)).toMatchObject({
+      file: null,
+      body: "",
+    });
+    expect(drive.reads).toEqual([]);
+  });
+  it.each([
+    ["image", "png", "image/png"],
+    ["office", "docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document"],
+  ])(
+    "downloads the chosen %s once, retains its offline preview and discards it on version change",
+    async (kind, ext, mimeType) => {
+      const original = file("visual", `复核原图.${ext}`, mimeType);
+      drive.docs.push(original);
+      const sid = await add();
+      const [row] = await list({ query: "复核原图" });
+      expect(row.kind).toBe(kind);
+      expect((await detail(row.id)).file).toBeNull();
+      expect(drive.reads).toEqual([]);
+      await read(row.id);
+      const loaded = await detail(row.id);
+      expect(loaded.file?.endsWith(`.${ext}`)).toBe(true);
+      const cached = loaded.file as string;
+      expect(await readFile(cached, "utf8")).toBe("潮标采用北堤基准。");
+      expect(loaded.body).toBe("");
+      expect(await list({ query: "潮标采用" })).toEqual([]);
+      await expect(service.call("context-note", note(loaded, "潮标采用"))).rejects.toThrow("逐字");
+      drive.error = "离线";
+      await refresh(sid);
+      await service.close();
+      service = await BrowserService.open(home, join(base, "pdf-text"), () => {}, drive);
+      expect((await detail(row.id)).file).toBe(cached);
+      expect(drive.reads).toEqual([`visual.${ext}`]);
+      drive.error = "";
+      original.version = "2";
+      await refresh(sid);
+      expect((await detail(row.id)).file).toBeNull();
+      await expect(access(cached)).rejects.toMatchObject({ code: "ENOENT" });
+    },
+  );
+  it("leaves unsupported and oversized cloud files discoverable without downloading their bytes", async () => {
+    drive.docs.push(file("unknown", "样本.bin", "application/octet-stream"));
+    drive.docs.push({
+      ...file("large", "超限.png", "image/png"),
+      size: String(32 * 1024 * 1024 + 1),
+    });
+    await add();
+    await expect(read((await list({ kind: "drivefile" }))[0].id)).rejects.toThrow("格式");
+    await expect(read((await list({ query: "超限" }))[0].id)).rejects.toThrow("上限");
+    expect(drive.reads).toEqual([]);
+  });
+  it("upgrades a cached filename-only image without losing its ID or labels or reporting a file edit", async () => {
+    const sid = await add();
+    const [row] = await list({ kind: "image" });
+    await service.call("tags", { id: row.id, tags: ["复核"] });
+    await service.close();
+    const db = new DatabaseSync(join(home, "index.sqlite"));
+    db.prepare("UPDATE docs SET kind='drivefile' WHERE id=?").run(row.id);
+    db.close();
+    service = await BrowserService.open(home, join(base, "pdf-text"), () => {}, drive);
+    const history = await service.call("changes", { sid });
+    expect(await refresh(sid)).toMatchObject({ added: 0, modified: 0, reused: 5 });
+    expect(await list({ kind: "image", tag: "复核" })).toMatchObject([{ id: row.id }]);
+    expect(await service.call("changes", { sid })).toEqual(history);
+    expect(drive.reads).toEqual([]);
   });
   it.each([
     ["gdoc", "one.txt"],
@@ -347,7 +421,7 @@ describe("Google Drive and portable context", () => {
   });
   it("treats a Drive shortcut named like a PDF as metadata", () => {
     expect(
-      driveFormat({ name: "private.pdf", mimeType: "application/vnd.google-apps.shortcut" }),
+      fileFormat({ name: "private.pdf", mimeType: "application/vnd.google-apps.shortcut" }),
     ).toEqual({ kind: "drivefile", extension: "" });
   });
   it("only cites supported Google URLs and valid IDs in desktop shortcuts", () => {

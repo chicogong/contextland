@@ -1,18 +1,21 @@
-import { execFile } from "node:child_process";
 import { mkdir, mkdtemp, readdir, readFile, rename, rm, stat } from "node:fs/promises";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
-import { promisify } from "node:util";
 import { knowledgeText, sha256 } from "../../../packages/core/src/files.js";
 import { fields } from "./database.js";
 import { type DriveAccess, inventory } from "./drive-client.js";
-import { driveFormat, safeGoogleLink, versionOf, webLink } from "./drive-types.js";
+import { safeGoogleLink, versionOf, webLink } from "./drive-types.js";
+import { fileFormat, previewLimitMiB, visualPreview } from "./file-format.js";
 import type { LibrarySource } from "./preferences.js";
-import type { Content, Metadata } from "./scanner.js";
+import { type Content, type Metadata, pdfText } from "./scanner.js";
 
 export const previewDir = (home: string, sid: string) => join(home, "drive-previews", sha256(sid));
-export const previewPath = (home: string, sid: string, key: string) =>
-  join(previewDir(home, sid), `${sha256(key)}.pdf`);
+function cacheName(key: string, extension = "pdf") {
+  if (!/^[a-z0-9]{1,5}$/.test(extension)) throw new Error("本机预览格式无效。");
+  return `${sha256(key)}.${extension}`;
+}
+export const previewPath = (home: string, sid: string, key: string, extension?: string) =>
+  join(previewDir(home, sid), cacheName(key, extension));
 const updateFields = "title=?,kind=?,summary=?,body=?,intrinsic=?,tags=?,meta=?,warning=?,terms=?";
 export async function scanCloud(
   db: DatabaseSync,
@@ -28,7 +31,7 @@ export async function scanCloud(
     const entries = await inventory(client, source.cloud, source.excludes);
     const old = new Map(
       db
-        .prepare("SELECT rel,stamp,meta,title FROM docs WHERE sid=?")
+        .prepare("SELECT rel,stamp,meta,title,kind FROM docs WHERE sid=?")
         .all(sid)
         .map((d) => [String(d.rel), d]),
     );
@@ -48,18 +51,21 @@ export async function scanCloud(
         const stamp = versionOf(file);
         const parent = file.parents?.[0] ?? source.cloud.folder;
         const url = safeGoogleLink(file.webViewLink) ?? webLink(file.id, file.resourceKey);
-        if (
-          prior &&
-          prior.stamp === stamp &&
+        const { kind, extension } = fileFormat(file);
+        const sameFormat =
+          prior?.kind === kind &&
+          before.mime === file.mimeType &&
+          (!before.cacheFile || (before.cacheExtension ?? "pdf") === extension);
+        const unchanged =
+          prior?.stamp === stamp &&
           before.drivePath === path &&
           before.parent === parent &&
           before.webURL === url &&
-          before.mime === file.mimeType
-        ) {
+          before.mime === file.mimeType;
+        if (unchanged && sameFormat) {
           stats.reused++;
           continue;
         }
-        const kind = driveFormat(file).kind;
         const meta: Metadata = {
           driveID: file.id,
           drivePath: path,
@@ -72,7 +78,7 @@ export async function scanCloud(
         };
         let body = "",
           warning = "";
-        if (prior?.stamp === stamp && before.contentLoaded && before.mime === file.mimeType) {
+        if (prior?.stamp === stamp && before.contentLoaded && sameFormat) {
           const cached = db
             .prepare("SELECT body,warning FROM docs WHERE sid=? AND rel=?")
             .get(sid, file.id);
@@ -82,6 +88,7 @@ export async function scanCloud(
             contentLoaded: true,
             contentHash: before.contentHash,
             cacheFile: before.cacheFile,
+            cacheExtension: before.cacheExtension,
           });
         }
         const content: Content = { title: file.name, kind, body, warning, intrinsic: [], meta };
@@ -90,6 +97,10 @@ export async function scanCloud(
         const dates = [Number.isFinite(modified) ? modified : 0, Number(file.size) || 0];
         if (prior) {
           update.run(stamp, ...dates, ...values, sid, file.id);
+          if (unchanged) {
+            stats.reused++;
+            continue;
+          }
           stats.modified++;
         } else {
           add.run(sid, file.id, stamp, ...dates, ...values);
@@ -117,13 +128,13 @@ export async function scanCloud(
     const keep = new Set(
       db
         .prepare(
-          "SELECT json_extract(meta,'$.cacheFile') AS key FROM docs WHERE sid=? AND json_extract(meta,'$.cacheFile') IS NOT NULL",
+          "SELECT json_extract(meta,'$.cacheFile') AS key,json_extract(meta,'$.cacheExtension') AS ext FROM docs WHERE sid=? AND json_extract(meta,'$.cacheFile') IS NOT NULL",
         )
         .all(sid)
-        .map((r) => `${sha256(String(r.key))}.pdf`),
+        .map((r) => cacheName(String(r.key), String(r.ext ?? "pdf"))),
     );
     for (const f of await readdir(dir).catch(() => []))
-      if (f.endsWith(".pdf") && !keep.has(f))
+      if (/^[a-f0-9]{64}\.[a-z0-9]+$/.test(f) && !keep.has(f))
         await rm(join(dir, f), { force: true }).catch(() => {});
     return stats;
   } catch (error) {
@@ -150,14 +161,14 @@ export async function cacheCloudFile(
   const latest = async () => {
     const siblings = await client.children(account, [meta.parent ?? folder]);
     const f = siblings.find((f) => f.id === meta.driveID);
-    if (!f || versionOf(f) !== row.stamp || f.name !== row.title)
+    if (!f || versionOf(f) !== row.stamp || f.name !== row.title || f.mimeType !== meta.mime)
       throw new Error("云端原件已变动，请刷新来源后重新读取。");
     return f;
   };
   const file = await latest(),
-    fmt = driveFormat(file);
+    fmt = fileFormat(file);
   if (!fmt.extension) throw new Error("此格式请在 Google Drive 中打开。");
-  const limit = fmt.extension === "pdf" ? 100 * 1024 * 1024 : 4 * 1024 * 1024;
+  const limit = previewLimitMiB(fmt.kind) * 1024 * 1024;
   if (!file.mimeType.startsWith("application/vnd.google-apps.") && Number(file.size) > limit)
     throw new Error("原件超过本机预览上限，请打开云端原件。");
   const dir = previewDir(home, source.id);
@@ -171,14 +182,10 @@ export async function cacheCloudFile(
     let body = "",
       warning = "";
     if (fmt.extension === "pdf") {
-      const { stdout } = await promisify(execFile)(pdfTool, [local], {
-        maxBuffer: 10 * 1024 * 1024,
-        timeout: 30000,
-      });
-      const pdf = JSON.parse(stdout);
+      const pdf = await pdfText(pdfTool, local);
       body = pdf.text;
       warning = pdf.warning;
-    } else {
+    } else if (!visualPreview(fmt.kind)) {
       body = knowledgeText(data);
       if (fmt.kind === "gsheet")
         warning = "正文为首张工作表的 TSV 快照。全部工作表可在 Google Drive 中查看。";
@@ -186,9 +193,10 @@ export async function cacheCloudFile(
     await latest();
     meta.contentHash = sha256(data);
     meta.contentLoaded = true;
-    if (fmt.extension === "pdf") {
+    if (fmt.extension === "pdf" || visualPreview(fmt.kind)) {
       meta.cacheFile = `${file.id}@${meta.contentHash}`;
-      await rename(local, previewPath(home, source.id, meta.cacheFile));
+      meta.cacheExtension = fmt.extension;
+      await rename(local, previewPath(home, source.id, meta.cacheFile, fmt.extension));
     }
     const content: Content = {
       title: file.name,

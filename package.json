@@ -7,6 +7,7 @@
     "node": ">=24"
   },
   "scripts": {
+    "cli:pack": "pnpm build && npm pack ./packages/cli --ignore-scripts",
     "mac:build": "node apps/macos/build.mjs",
     "build": "tsc -p tsconfig.build.json && node scripts/assets.mjs",
     "typecheck": "tsc -p tsconfig.json --noEmit",

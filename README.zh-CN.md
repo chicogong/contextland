@@ -20,14 +20,20 @@
 
 3. 下一班或其 Agent 在同一工作区运行 `contextland search "北堤基准" --json` 即可找到记录，再用 `contextland get <记录ID> --json` 读取判断和依据。转发 Markdown 也会分享其中的摘录。要打开 Google 原件，接收人仍需有自己的 Drive 访问权限。
 
-Mac 客户端 0.2.0 可在 macOS 14 及以上从源码构建，也支持本机文件夹、Git 工作树和已有 ContextLand 工作区。下方单独提供 CLI 0.1.1 安装包。[Mac 构建步骤与文件支持范围](./apps/macos/README.md)
+Mac 客户端 0.2.1 可在 macOS 14 及以上从源码构建，也支持本机文件夹、Git 工作树和已有 ContextLand 工作区。下方单独提供 CLI 0.1.1 安装包。[Mac 构建步骤与文件支持范围](./apps/macos/README.md)
+
+### 为什么有时只看见文件名
+
+打开 Drive 文件夹时，应用先列出名称和路径。选中照片或 Word、Excel、PowerPoint 文档，点 **下载并预览** 才取回该文件，成功后离线也能看。Google 文档可以点 **读取正文并索引**，随后能按正文搜索和逐字摘录。在工作区里，既能从记录找到原件清单，也能从清单看到哪些判断引用了它。[文件关系、流转图与目录布局](./docs/architecture.md) · [后续计划](./docs/roadmap.md)
+
+![下载后的观测图已显示在阅读区，图中的水位读数可以直接查看，顶部显示此版本可离线预览。](./docs/images/drive-image-preview.png)
 
 ## 建立知识库
 
-需要 Node.js 24 或更高版本和 Git 2.36 或更高版本。先从 GitHub Release 下载 `contextland-0.1.1.tgz`。在下载目录运行下面的命令，使用自己的 Git 作者信息。[v0.1.1 安装包](https://github.com/chicogong/contextland/releases/download/v0.1.1/contextland-0.1.1.tgz)
+需要 Node.js 24+ 和 Git 2.36+。可安装的 npm 压缩包托管在 GitHub Releases。可以直接按 URL 安装，也可以下载后运行 `npm install -g ./contextland-0.1.1.tgz`。Git 使用自己的作者信息。[CLI 0.1.1 发布页](https://github.com/chicogong/contextland/releases/tag/v0.1.1)
 
 ```sh
-npm install -g ./contextland-0.1.1.tgz
+npm install -g https://github.com/chicogong/contextland/releases/download/v0.1.1/contextland-0.1.1.tgz
 contextland --version
 contextland init ./research --template personal
 cd research

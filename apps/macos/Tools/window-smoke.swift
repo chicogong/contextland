@@ -1,6 +1,7 @@
 import AppKit
 import ApplicationServices
 import Foundation
+import Vision
 
 struct Failure: LocalizedError {
   let message: String
@@ -94,6 +95,9 @@ func test() throws {
     guard CommandLine.arguments.count > 2 else { return }
     let out = URL(fileURLWithPath: CommandLine.arguments[2])
     try fm.createDirectory(at: out, withIntermediateDirectories: true)
+    try capture(out.appendingPathComponent(name + ".png"))
+  }
+  func capture(_ url: URL) throws {
     let list =
       CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []
     guard
@@ -104,7 +108,7 @@ func test() throws {
     else { throw Failure(message: "找不到测试窗口") }
     try run(
       "/usr/sbin/screencapture",
-      ["-x", "-o", "-l" + String(number), out.appendingPathComponent(name + ".png").path])
+      ["-x", "-o", "-l" + String(number), url.path])
   }
   _ = try expect("AXButton", "连接 Google Drive")
   try screenshot("welcome")
@@ -121,27 +125,15 @@ func test() throws {
   print("PASS · 示例接入与 Markdown 记录预览")
   try press("AXButton", "src_field_log")
   _ = try expect("AXButton", "校验并定位原件")
+  _ = try expect("AXStaticText", "引用这份资料的记录")
+  _ = try expect("AXButton", "rec_north_pier")
   try press("AXButton", "返回上一份资料")
   _ = try expect("AXStaticText", "rec_north_pier")
   print("PASS · 从记录进入原件清单并返回")
   let search = try expect("AXTextField", "搜索资料")
-  try require(
-    AXUIElementSetAttributeValue(search, "AXFocused" as CFString, kCFBooleanTrue) == .success,
-    "无法聚焦搜索框")
   app.activate(options: [.activateAllWindows])
-  let keys = """
-      on run argv
-        tell application "System Events"
-          if (unix id of (first application process whose frontmost is true)) is not ((item 1 of argv) as integer) then error "Test window inactive"
-          keystroke "f" using command down
-          delay 0.15
-          keystroke "pdf"
-          delay 0.25
-          key code 36
-        end tell
-      end run
-    """
-  try run("/usr/bin/osascript", ["-e", keys, String(app.processIdentifier)])
+  try key(3, flags: .maskCommand)
+  try typeText(search, "pdf")
   _ = try expect("AXStaticText", "1 项")
   let _: Bool = try wait("PDF 的两页预览") {
     all().filter { attr($0, "AXRole") as? String == "AXPage" }.count >= 2 ? true : nil
@@ -162,22 +154,55 @@ func test() throws {
   try press("AXButton", "保存")
   _ = try expect("AXStaticText", "手动刷新")
   print("PASS · 来源设置写入并显示手动刷新")
-  func testKeys(_ script: String) throws {
-    try require(
-      NSWorkspace.shared.frontmostApplication?.processIdentifier == app.processIdentifier,
-      "测试窗口未获得焦点")
-    try run("/usr/bin/osascript", ["-e", "tell application \"System Events\" to " + script])
+  func key(_ code: CGKeyCode, flags: CGEventFlags = []) throws {
+    for down in [true, false] {
+      guard let event = CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: down) else {
+        throw Failure(message: "无法生成测试按键")
+      }
+      event.flags = flags
+      event.postToPid(app.processIdentifier)
+    }
   }
   func goToFolder(_ directory: URL) throws {
-    try testKeys("keystroke \"g\" using {command down, shift down}")
+    _ = try expect("AXButton", "OKButton")
+    if let panel = (attr(root, "AXWindows") as? [AXUIElement])?.first(where: {
+      elements($0).contains { attr($0, "AXIdentifier") as? String == "OKButton" }
+    }) {
+      _ = AXUIElementPerformAction(panel, "AXRaise" as CFString)
+      _ = AXUIElementSetAttributeValue(panel, "AXMain" as CFString, kCFBooleanTrue)
+    }
+    // The system file panel receives shortcuts through the foreground application.
+    func panelKey(_ command: String) throws {
+      let script = """
+        tell application "System Events"
+          set targetProcess to first application process whose unix id is \(app.processIdentifier)
+          if not (frontmost of targetProcess) then set frontmost of targetProcess to true
+          repeat 20 times
+            if frontmost of targetProcess then exit repeat
+            delay 0.1
+          end repeat
+          if not (frontmost of targetProcess) then error "Test panel inactive"
+          \(command)
+        end tell
+        """
+      try run("/usr/bin/osascript", ["-e", script])
+    }
+    try panelKey("key code 5 using {command down, shift down}")
+    Thread.sleep(forTimeInterval: 0.8)
+    if find("AXTextField", "PathTextField") == nil {
+      if let files = find("AXOutline", "ListView") {
+        _ = AXUIElementSetAttributeValue(files, "AXFocused" as CFString, kCFBooleanTrue)
+      }
+      try panelKey("key code 44")
+    }
     let field = try expect("AXTextField", "PathTextField")
     try require(
       AXUIElementSetAttributeValue(field, "AXValue" as CFString, directory.path as CFString)
         == .success, "无法设置虚构测试路径")
-    try testKeys("key code 124")
-    try testKeys("keystroke \"/\"")
+    try panelKey("key code 124")
+    try panelKey("keystroke \"/\"")
     Thread.sleep(forTimeInterval: 0.4)
-    try testKeys("key code 36")
+    try panelKey("key code 36")
     let _: Bool = try wait("前往文件夹面板关闭") { find("AXSheet", "GoToWindow") == nil ? true : nil }
     Thread.sleep(forTimeInterval: 0.35)
     let ok = try expect("AXButton", "OKButton")
@@ -193,17 +218,71 @@ func test() throws {
     try require(
       AXUIElementSetAttributeValue(field, "AXFocused" as CFString, kCFBooleanTrue) == .success,
       "无法聚焦摘记编辑器")
-    try require(
-      NSWorkspace.shared.frontmostApplication?.processIdentifier == app.processIdentifier,
-      "测试窗口未获得焦点")
     let chars = Array(text.utf16)
     for down in [true, false] {
       guard let event = CGEvent(keyboardEventSource: nil, virtualKey: 0, keyDown: down) else {
         throw Failure(message: "无法生成测试输入")
       }
       event.keyboardSetUnicodeString(stringLength: chars.count, unicodeString: chars)
-      event.post(tap: .cghidEventTap)
+      event.postToPid(app.processIdentifier)
     }
+  }
+  if useFixture {
+    try press("AXButton", "连接 Google Drive")
+    try press("AXRadioButton", "云端账号")
+    try press("AXButton", "TidalFixture")
+    try press("AXButton", "虚构北堤")
+    _ = try expect("AXStaticText", "当前文件夹没有子目录")
+    try screenshot("drive-connect")
+    try press("AXButton", "连接此文件夹")
+    _ = try expect("AXStaticText", "Google Drive 云端")
+    _ = try expect("AXStaticText", "交接约定")
+    try press("AXButton", "读取正文并索引")
+    _ = try expect("AXStaticText", "已缓存此版本的正文")
+    _ = try expect("AXStaticText", "值班人须二次核对")
+    try screenshot("cloud-reader")
+    try press("AXButton", "整理为上下文")
+    let decision = "下一班继续使用北堤基准，交班前复核两次。"
+    let evidence = "值班人须二次核对。"
+    try typeText(try expect("AXTextArea", "你的结论"), decision)
+    try typeText(try expect("AXTextArea", "原文摘录"), evidence)
+    try press("AXButton", "预览上下文")
+    _ = try expect("AXStaticText", "https://drive.google.com/open?id=DocFiction")
+    _ = try expect("AXStaticText", decision)
+    _ = try expect("AXStaticText", "> " + evidence)
+    try screenshot("cloud-record")
+    print("PASS · 在实际窗口从 Google 文档读取正文，核对结论、引文与原件链接")
+    try press("AXButton", "关闭")
+    try typeText(try expect("AXTextField", "搜索资料"), "现场照片.png")
+    try press("AXButton", "下载并预览")
+    _ = try expect("AXStaticText", "此版本已缓存，可离线预览")
+    let _: Bool = try wait("图片解码并显示") {
+      all().contains { label($0).contains("图片内容预览") } ? true : nil
+    }
+    try screenshot("cloud-image")
+    try press("AXButton", "清除搜索")
+    try typeText(try expect("AXTextField", "搜索资料"), "值班手册.docx")
+    try press("AXButton", "下载并预览")
+    _ = try expect("AXStaticText", "此版本已缓存，可离线预览")
+    let proof = tmp.appendingPathComponent("office-content.png")
+    let deadline = Date().addingTimeInterval(35)
+    var rendered = false
+    repeat {
+      try capture(proof)
+      let request = VNRecognizeTextRequest()
+      request.recognitionLanguages = ["en-US", "zh-Hans"]
+      request.recognitionLevel = .accurate
+      request.minimumTextHeight = 0.004
+      request.regionOfInterest = CGRect(x: 0.50, y: 0.04, width: 0.49, height: 0.61)
+      try VNImageRequestHandler(url: proof).perform([request])
+      let recognized = (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }
+        .joined().uppercased().filter { $0.isLetter || $0.isNumber }
+      rendered = recognized.contains("TIDEWATCH42")
+      if !rendered { Thread.sleep(forTimeInterval: 0.5) }
+    } while !rendered && Date() < deadline
+    try screenshot("cloud-office")
+    try require(rendered, "未能在 Office 预览中读到虚构文档正文。")
+    print("PASS · 在实际窗口按需下载 Drive 图片和 Office 文档，并显示本机预览")
   }
   let drive = tmp.appendingPathComponent("TidalDrive")
   let output = tmp.appendingPathComponent("Notes")
@@ -240,32 +319,6 @@ func test() throws {
       && saved.contains("https://drive.google.com/open?id=FictionalTideStation"), "导出文件缺少判断、引文或原件链接"
   )
   print("PASS · 空库与侧栏 Drive 入口、云端登录选项、原生目录选择、Drive 原件链接、编辑与保存可追溯 Markdown")
-  if useFixture {
-    try press("AXButton", "连接 Google Drive")
-    try press("AXRadioButton", "云端账号")
-    try press("AXButton", "TidalFixture")
-    try press("AXButton", "虚构北堤")
-    _ = try expect("AXStaticText", "当前文件夹没有子目录")
-    try screenshot("drive-connect")
-    try press("AXButton", "连接此文件夹")
-    _ = try expect("AXStaticText", "Google Drive 云端")
-    _ = try expect("AXStaticText", "交接约定")
-    try press("AXButton", "读取正文并索引")
-    _ = try expect("AXStaticText", "已缓存此版本的正文")
-    _ = try expect("AXStaticText", "值班人须二次核对")
-    try screenshot("cloud-reader")
-    try press("AXButton", "整理为上下文")
-    let decision = "下一班继续使用北堤基准，交班前复核两次。"
-    let evidence = "值班人须二次核对。"
-    try typeText(try expect("AXTextArea", "你的结论"), decision)
-    try typeText(try expect("AXTextArea", "原文摘录"), evidence)
-    try press("AXButton", "预览上下文")
-    _ = try expect("AXStaticText", "https://drive.google.com/open?id=DocFiction")
-    _ = try expect("AXStaticText", decision)
-    _ = try expect("AXStaticText", "> " + evidence)
-    try screenshot("cloud-record")
-    print("PASS · 在实际窗口从 Google 文档读取正文，核对结论、引文与原件链接")
-  }
 
 }
 do { try test() } catch {

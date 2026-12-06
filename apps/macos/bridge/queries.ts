@@ -106,6 +106,18 @@ export function detail(db: DatabaseSync, id: number) {
       id: hits.length === 1 ? Number(hits[0].id) : null,
     };
   });
+  const referencedBy =
+    (doc.kind === "manifest" || doc.kind === "entity") &&
+    meta.key &&
+    lookup.all(doc.sid, meta.key).length === 1
+      ? db
+          .prepare(
+            "SELECT d.id,d.title,json_extract(d.meta,'$.key') AS key FROM docs d " +
+              "WHERE d.sid=? AND d.kind='record' AND EXISTS " +
+              "(SELECT 1 FROM json_each(d.meta,'$.links') WHERE value=?) ORDER BY d.title,d.id LIMIT 21",
+          )
+          .all(doc.sid, meta.key)
+      : [];
   const { body, intrinsic, meta: _meta, ...compact } = doc;
   return {
     item: row(compact),
@@ -113,6 +125,8 @@ export function detail(db: DatabaseSync, id: number) {
     intrinsic: JSON.parse(String(intrinsic)),
     meta,
     links,
+    backlinks: referencedBy.slice(0, 20),
+    moreBacklinks: referencedBy.length > 20,
   };
 }
 export function changes(db: DatabaseSync, sid?: string) {

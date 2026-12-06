@@ -37,17 +37,15 @@ struct Reader: View {
           VStack(alignment: .leading, spacing: 8) {
             HStack {
               if let url = model.originalURL(d) { Button("打开云端原件") { model.openOriginal(url) } }
-              if isCloud(d)
-                && ["gdoc", "gsheet", "gslides", "pdf", "markdown", "text"].contains(d.item.kind)
-              {
-                Button(d.meta.contentLoaded == true ? "重新读取正文" : "读取正文并索引") {
+              if isCloud(d) && d.item.kind != "drivefile" {
+                Button(downloadLabel(d)) {
                   Task { await model.readCloud(d) }
                 }.disabled(model.readingCloud != nil)
               }
               if model.readingCloud == d.item.id { ProgressView().controlSize(.small) }
             }
             if isCloud(d) {
-              Text(d.meta.contentLoaded == true ? "已缓存此版本的正文，可离线检索" : "已索引标题与路径").font(.caption)
+              Text(cloudStatus(d)).font(.caption)
                 .foregroundStyle(.secondary)
             }
           }.padding(.horizontal, 22).padding(.vertical, 10)
@@ -79,7 +77,11 @@ struct Reader: View {
                   .caption)
               }
               Divider()
-              if ["markdown", "record"].contains(d.item.kind) {
+              if d.item.visualPreview, let file = d.file {
+                NativeFilePreview(path: file, stamp: d.stamp, isImage: d.item.kind == "image")
+              } else if d.item.visualPreview && !isCloud(d) && d.meta.onlineOnly != true {
+                Text("原件暂时无法读取。请检查来源是否在线，再按 ⌘R 刷新。").foregroundStyle(.secondary)
+              } else if ["markdown", "record"].contains(d.item.kind) {
                 MarkdownBody(text: d.body, title: d.item.title)
               } else if !d.body.isEmpty {
                 Text(String(d.body.prefix(90000))).font(.body).lineSpacing(5).textSelection(
@@ -89,24 +91,10 @@ struct Reader: View {
                 Button("在 Finder 中查看完整文件") { Task { await model.reveal(d.item.id) } }
               }
               if d.meta.key != nil { metadata(d) }
-              if !d.links.isEmpty {
-                Divider()
-                Text("关联资料").font(.headline)
-                ForEach(d.links, id: \.key) { link in
-                  Button {
-                    if let id = link.id { model.select(id, follow: true) }
-                  } label: {
-                    HStack {
-                      Image(systemName: "link")
-                      VStack(alignment: .leading, spacing: 3) {
-                        Text(link.title)
-                        Text(link.key).font(.caption.monospaced()).foregroundStyle(.secondary)
-                      }
-                      Spacer()
-                      Image(systemName: "chevron.right").font(.caption)
-                    }.contentShape(Rectangle())
-                  }.buttonStyle(.plain).disabled(link.id == nil)
-                }
+              if !d.links.isEmpty { relations("这条记录引用的资料", d.links) }
+              if !d.backlinks.isEmpty {
+                relations("引用这份资料的记录", d.backlinks)
+                if d.moreBacklinks { Text("已列出前 20 条。可用资料标识搜索更多记录。").font(.caption) }
               }
               tagsFooter(d).padding(.horizontal, -12)
             }.padding(.horizontal, 26).padding(.vertical, 24).frame(
@@ -124,6 +112,38 @@ struct Reader: View {
   }
   private func isCloud(_ d: Detail) -> Bool {
     model.sources.first(where: { $0.id == d.item.sid })?.isCloud == true
+  }
+  private func relations(_ title: String, _ items: [RelatedItem]) -> some View {
+    VStack(alignment: .leading, spacing: 9) {
+      Divider()
+      Text(title).font(.headline)
+      ForEach(Array(items.enumerated()), id: \.offset) { _, link in
+        Button {
+          if let id = link.id { model.select(id, follow: true) }
+        } label: {
+          HStack {
+            Image(systemName: "arrow.turn.down.right")
+            VStack(alignment: .leading, spacing: 3) {
+              Text(link.title)
+              Text(link.key).font(.caption.monospaced()).foregroundStyle(.secondary)
+            }
+            Spacer()
+            Image(systemName: "chevron.right").font(.caption)
+          }.contentShape(Rectangle())
+        }.buttonStyle(.plain).disabled(link.id == nil)
+      }
+    }
+  }
+  private func downloadLabel(_ d: Detail) -> String {
+    if d.item.visualPreview { return d.file == nil ? "下载并预览" : "重新下载预览" }
+    return d.meta.contentLoaded == true ? "重新读取正文" : "读取正文并索引"
+  }
+  private func cloudStatus(_ d: Detail) -> String {
+    if d.item.kind == "drivefile" { return "已索引名称和路径。此格式可打开云端原件查看。" }
+    if d.item.visualPreview {
+      return d.file == nil ? "已索引名称和路径。下载后可在此查看内容。" : "此版本已缓存，可离线预览。可按名称、路径或标签检索。"
+    }
+    return d.meta.contentLoaded == true ? "已缓存此版本的正文，可离线检索" : "已索引标题与路径"
   }
   private func fileLine(_ d: Detail) -> some View {
     VStack(alignment: .leading, spacing: 5) {
@@ -207,101 +227,5 @@ struct PDFReader: NSViewRepresentable {
       view.document = PDFDocument(url: URL(fileURLWithPath: path))
       view.autoScales = true
     }
-  }
-}
-
-private struct MarkdownBlock: Identifiable {
-  let id: Int, style: String, text: String
-}
-struct MarkdownBody: View {
-  private let blocks: [MarkdownBlock]
-  init(text: String, title: String) {
-    var parts: [MarkdownBlock] = []
-    var paragraph: [String] = []
-    var code: [String] = []
-    var fence: String?
-    func append(_ style: String, _ s: String) {
-      parts.append(MarkdownBlock(id: parts.count, style: style, text: s))
-    }
-    func flush() {
-      if !paragraph.isEmpty {
-        append("body", paragraph.joined(separator: "\n"))
-        paragraph = []
-      }
-    }
-    for line in text.prefix(90000).components(separatedBy: .newlines) {
-      let s = line.trimmingCharacters(in: .whitespaces)
-      if let marker = fence {
-        if s.hasPrefix(marker) {
-          append("code", code.joined(separator: "\n"))
-          code = []
-          fence = nil
-        } else {
-          code.append(line)
-        }
-      } else if s.hasPrefix("```") || s.hasPrefix("~~~") {
-        flush()
-        fence = String(s.prefix(3))
-      } else if s.isEmpty {
-        flush()
-      } else if s.hasPrefix("#"), let blank = s.firstIndex(of: " "),
-        s[..<blank].allSatisfy({ $0 == "#" })
-      {
-        flush()
-        let heading = String(s[s.index(after: blank)...])
-        if !parts.isEmpty || heading != title { append("heading", heading) }
-      } else if s.hasPrefix(">") {
-        flush()
-        append("quote", String(s.dropFirst()).trimmingCharacters(in: .whitespaces))
-      } else if s.hasPrefix("- ") || s.hasPrefix("* ") || s.hasPrefix("+ ") {
-        flush()
-        append("bullet", String(s.dropFirst(2)))
-      } else if s.range(of: #"^[0-9]+\.\s"#, options: .regularExpression) != nil {
-        flush()
-        append("body", s)
-      } else if ["---", "***", "___"].contains(s) {
-        flush()
-        append("rule", "")
-      } else {
-        paragraph.append(line)
-      }
-    }
-    flush()
-    if fence != nil { append("code", code.joined(separator: "\n")) }
-    blocks = parts
-  }
-  private func inline(_ s: String) -> Text {
-    if let a = try? AttributedString(
-      markdown: s, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))
-    {
-      return Text(a)
-    }
-    return Text(s)
-  }
-  var body: some View {
-    LazyVStack(alignment: .leading, spacing: 13) {
-      ForEach(blocks) { b in
-        switch b.style {
-        case "heading": inline(b.text).font(.system(size: 18, weight: .semibold)).padding(.top, 6)
-        case "bullet":
-          HStack(alignment: .firstTextBaseline, spacing: 9) {
-            Text("•").foregroundStyle(Color.land)
-            inline(b.text)
-          }
-        case "quote":
-          HStack(spacing: 12) {
-            Rectangle().fill(Color.land.opacity(0.55)).frame(width: 3)
-            inline(b.text).foregroundStyle(.secondary)
-          }.fixedSize(horizontal: false, vertical: true)
-        case "code":
-          ScrollView(.horizontal) {
-            Text(b.text).font(.system(.callout, design: .monospaced)).padding(10)
-          }.background(Color.primary.opacity(0.045), in: RoundedRectangle(cornerRadius: 6))
-        case "rule": Divider()
-        default: inline(b.text)
-        }
-      }
-    }.font(.system(size: 14)).lineSpacing(5).textSelection(.enabled).frame(
-      maxWidth: .infinity, alignment: .leading)
   }
 }

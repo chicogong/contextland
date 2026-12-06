@@ -118,7 +118,7 @@ struct BrowserPane: View {
       VStack(spacing: 0) {
         QuietState(
           icon: "doc.text.magnifyingglass", title: model.hasFilters ? "没有匹配的资料" : "此范围还没有资料",
-          message: model.hasFilters ? "试试其他关键词，或清除筛选条件。" : "支持 Markdown、TXT、PDF 和 ContextLand 记录。")
+          message: model.hasFilters ? "可先按文件名搜索，或清除目录、类型和标签筛选。" : "请核对所选目录和来源设置中的排除项，按 ⌘R 刷新。")
         if model.hasFilters { Button("清除筛选条件") { model.clearFilters() }.padding(.bottom, 24) }
       }
     } else {

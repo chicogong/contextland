@@ -14,6 +14,7 @@ import {
   type RemoteFile,
   remoteFileSchema,
 } from "./drive-types.js";
+import { fileFormat, previewLimitMiB } from "./file-format.js";
 
 const run = promisify(execFile);
 export interface DriveAccess {
@@ -308,13 +309,13 @@ export class DriveClient implements DriveAccess {
       driveId.parse(file.id),
       destination,
       "--drive-skip-shortcuts",
-      "--drive-export-formats",
-      format,
       "--max-transfer",
-      format === "pdf" ? "101Mi" : "10Mi",
+      `${previewLimitMiB(fileFormat(file).kind) + 1}Mi`,
       "--cutoff-mode",
       "HARD",
     ];
+    if (file.mimeType.startsWith("application/vnd.google-apps."))
+      args.push("--drive-export-formats", format);
     if (file.resourceKey) args.push("--drive-resource-key", file.resourceKey);
     await this.command(args, account.managed, this.options(account));
   }

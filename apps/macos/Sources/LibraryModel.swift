@@ -275,7 +275,7 @@ import SwiftUI
     do {
       let _: Bool = try await bridge.call("drive-read", ["id": d.item.id])
       await reload()
-      notice = "正文已加入本机搜索"
+      notice = d.item.visualPreview ? "预览已缓存到本机" : "正文已加入本机搜索"
     } catch { self.error = error.localizedDescription }
   }
   func originalURL(_ d: Detail) -> URL? {

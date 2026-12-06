@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process";
 import { dirname, join } from "node:path";
-import { driveFormat } from "./drive-types.js";
+import { fileFormat } from "./file-format.js";
 import type { Content } from "./scanner.js";
 export type FileFacts = { onlineOnly: boolean; driveID?: string };
 export async function desktopFiles(root: string, paths: string[], pdfTool: string) {
@@ -40,7 +40,7 @@ export function placeholder(rel: string): Content {
   const kind =
     ext && ["gdoc", "gsheet", "gslides"].includes(ext)
       ? ext
-      : driveFormat({ name: rel, mimeType: "" }).kind;
+      : fileFormat({ name: rel, mimeType: "" }).kind;
   return {
     title: rel.split("/").pop() || rel,
     kind,

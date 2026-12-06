@@ -107,10 +107,8 @@ try {
   compiler([join(here, "Tools", "Artwork.swift")], join(stage, "artwork"));
   const demo = join(res, "Demo");
   await cp(join(here, "Demo"), demo, { recursive: true });
-  await mkdir(join(demo, "storage", "手稿"), { recursive: true });
   await mkdir(join(demo, "sources"), { recursive: true });
-  const original = await readFile(join(here, "Tools", "现场摘记.txt"));
-  await writeFile(join(demo, "storage", "手稿", "现场摘记.txt"), original);
+  const original = await readFile(join(demo, "storage", "手稿", "现场摘记.txt"));
   const manifest = {
     schema_version: 1,
     id: "src_field_log",

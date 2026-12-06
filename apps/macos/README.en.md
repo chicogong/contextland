@@ -24,11 +24,24 @@ Click **连接 Google Drive** (Connect Google Drive) in the sidebar or the first
 | -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | Drive for desktop                | Choose a detected account and project folder, or browse to a custom mirror. Local text and PDFs are searchable. Online-only placeholders stay online. Drive document pointers with a valid ID or link open in Google Drive. Mirrored files without a cloud ID can be located in Finder.                                                    |
 | Drive cloud folder               | Use an existing rclone Drive connection or **登录 Google 账号** (Sign in to Google). New connections request read-only Drive access in the system browser. You can supply a desktop OAuth client JSON. Select a folder to list names, paths and metadata. Click **读取正文并索引** (Read and index text) on an item to fetch its contents. |
-| Local folder or Git working tree | Click **添加文件夹** (Add folder). Ordinary folders index Markdown, TXT and PDFs. A ContextLand workspace also resolves source manifests, records, entities and verified originals. **浏览示例资料** (Browse sample material) opens the bundled fictional tide station.                                                                    |
+| Local folder or Git working tree | Click **添加文件夹** (Add folder). Ordinary files are listed by name and path. Markdown, TXT, CSV, TSV and PDF text enter the search index. A ContextLand workspace also resolves source manifests, records, entities and verified originals. **浏览示例资料** (Browse sample material) opens the bundled fictional tide station.          |
 
 Google Docs and Slides export as text. Sheets export the first worksheet as TSV. PDFs open in PDFKit. Text extraction reads up to 4 MiB of UTF-8 text. For PDFs up to 100 MiB, indexing reads up to 200 pages or approximately 1 MB of text. Scanned pages can be viewed. Searchable text on scanned pages requires an existing text layer.
 
 Press ⌘F to search across sources or within the selected source. Narrow results by folder, type or tag. Use ⌘R to refresh. With automatic updates enabled, the running app checks cloud folder listings about every five minutes. The last complete index remains available after a network or permission error.
+
+## When a filename has no visible content
+
+| Material                                           | How to view it                                                                                                 | Search and quotation                                                                          |
+| -------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
+| Google Docs, Sheets, Slides, text and PDF          | Click **读取正文并索引** (Read and index text). PDFs display pages and Sheets exports the first worksheet.     | Fetched text is searchable and can be quoted. Scanned PDFs need a text layer for word search. |
+| PNG, JPEG, GIF, HEIC and TIFF                      | Click **下载并预览** (Download and preview). Select a locally available image to view it directly.             | Name, path and tags.                                                                          |
+| DOCX, XLSX and PPTX                                | Click **下载并预览** to open the file in the reader with macOS Quick Look. A local file previews on selection. | Name, path and tags. Write a conclusion after viewing. Exact quotation requires indexed text. |
+| Other formats and online-only desktop placeholders | Open the Drive original. For a placeholder, make it available offline in Finder and press ⌘R.                  | Indexed name, path and tags.                                                                  |
+
+Cloud limits per file are 32 MiB for images and Office, 100 MiB for PDF and 4 MiB for text. Browsing the cloud list requests metadata. Downloaded previews reopen offline, and a version change found during refresh requires a fresh download. Use the original for damaged, encrypted or unsupported files.
+
+If a file is missing from the list, clear search and folder, type and tag filters. Check the selected source and exclusions, press ⌘R and load more past the first 80 items. Local scans skip hidden paths, symlinks, nested workspaces, original-file storage and excluded directories. Manifests and entities show incoming record references from their own source. [File relationships and flow](../../docs/architecture.md)
 
 ## Save a decision
 
@@ -47,4 +60,4 @@ node apps/macos/Tools/package-smoke.mjs apps/macos/dist/ContextLand.app 10000
 node apps/macos/Tools/drive-package-smoke.mjs apps/macos/dist/ContextLand.app
 ```
 
-The first package test creates fictional files and checks indexing, search, previews, integrity, restarts and offline access. The Drive test exercises the bundled rclone executable against a local simulated Google service, including read-only login and document exports. To exercise the actual Mac window, compile `apps/macos/Tools/window-smoke.swift` with `xcrun swiftc -swift-version 5`. Pass the resulting executable and a screenshot directory as two additional arguments to the Drive test. The terminal running the window test needs macOS Accessibility and System Events automation permissions.
+The first package test creates fictional files and checks indexing, search, previews, integrity, restarts and offline access. The Drive test exercises the bundled rclone executable against a local simulated Google service, including read-only login and document exports. To exercise the actual Mac window, compile `apps/macos/Tools/window-smoke.swift` with `xcrun swiftc -swift-version 5`. Pass the resulting executable and a screenshot directory as two additional arguments to the Drive test. The terminal running the window test needs macOS Accessibility and System Events automation permissions for native file panels, and Screen Recording permission to capture windows.

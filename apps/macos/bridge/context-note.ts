@@ -3,6 +3,7 @@ import { z } from "zod";
 import { sha256 } from "../../../packages/core/src/files.js";
 import { renderRecord, today } from "../../../packages/core/src/model.js";
 import { safeGoogleLink } from "./drive-types.js";
+import { visualPreview } from "./file-format.js";
 import type { LibrarySource } from "./preferences.js";
 import type { Metadata } from "./scanner.js";
 
@@ -48,6 +49,8 @@ export function renderNote(
   if (meta.contentHash) provenance.push(`- 预览内容 SHA-256　${meta.contentHash}`);
   if (source.cloud && !meta.contentLoaded)
     provenance.push("- 本机核对范围　文件标题、路径与修改信息");
+  if (visualPreview(String(row.kind)) && meta.contentLoaded)
+    provenance.push("- 预览范围　文件画面，可按名称和路径检索");
   if (meta.contentLoaded && row.kind === "gsheet")
     provenance.push("- 正文快照范围　首张工作表，TSV 格式");
   if (meta.key) provenance.push(`- 上下文标识　${meta.key}`);

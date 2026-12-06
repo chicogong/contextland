@@ -48,8 +48,13 @@ struct ContextNoteSheet: View {
             }.menuStyle(.borderlessButton).fixedSize()
           }
         }
-        TextEditor(text: $draft.excerpt).font(.callout).border(.quaternary).accessibilityLabel(
-          "原文摘录")
+        if detail.body.isEmpty {
+          Text("这份资料没有已索引的正文。你可以写下看到的内容和自己的判断。")
+            .font(.callout).foregroundStyle(.secondary)
+        } else {
+          TextEditor(text: $draft.excerpt).font(.callout).border(.quaternary).accessibilityLabel(
+            "原文摘录")
+        }
         Text("原件位置与索引版本将随记录保存。预览后可复制给 Agent 或保存为 Markdown。").font(.caption).foregroundStyle(
           .secondary)
       } else {
