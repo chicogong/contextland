@@ -6,16 +6,16 @@ struct BrowserPane: View {
   var body: some View {
     VStack(alignment: .leading, spacing: 0) {
       VStack(alignment: .leading, spacing: 8) {
-        Text(model.title).font(.system(size: 23, weight: .semibold)).lineLimit(2)
+        Text(model.title).font(.title2.bold()).lineLimit(2)
         HStack(spacing: 6) {
           if let s = model.source {
             Image(systemName: s.symbol)
             Text(s.typeName)
             Text("·")
-            Text("只读引用")
+            Text(s.area.title + " · 只读引用")
           } else {
             Image(systemName: "folder")
-            Text("\(model.sources.count) 个来源")
+            Text("\(model.scopedSources.count) 个来源")
           }
         }.font(.caption).foregroundStyle(.secondary)
         Picker("浏览视图", selection: $model.mode) {
@@ -48,45 +48,58 @@ struct BrowserPane: View {
       }.padding(.horizontal, 14).padding(.vertical, 8)
     }
     .background(Color.pane)
-    .onChange(of: model.query) { _, _ in model.scheduleSearch() }
-    .onChange(of: model.kind) { _, _ in model.scheduleSearch() }
-    .onChange(of: model.tag) { _, _ in model.scheduleSearch() }
-    .onChange(of: model.folder) { _, _ in model.scheduleSearch() }
-    .onChange(of: model.mode) { _, _ in model.scheduleSearch() }
-    .onChange(of: model.focusRequest) { _, _ in
+    .onChange(of: [
+      model.query, model.kind, model.tag, model.folder, model.recordType, model.mode.rawValue,
+    ]) { _, _ in model.scheduleSearch() }
+    .task(id: model.searchRequested) {
+      guard model.searchRequested else { return }
       model.mode = .files
-      DispatchQueue.main.async { searchFocus = true }
+      await Task.yield()
+      searchFocus = true
+      model.searchRequested = false
     }
   }
   private var status: String {
     if !model.notice.isEmpty { return model.notice }
     if let t = model.source?.last { return "索引更新于 " + dateString(t, time: true) }
-    return "\(model.sources.count) 个来源 · \(model.totalInScope) 份资料"
+    return "\(model.scopedSources.count) 个来源 · \(model.totalInScope) 份资料"
   }
   private var queryBar: some View {
     VStack(alignment: .leading, spacing: 10) {
-      HStack(spacing: 7) {
-        Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-        TextField("搜索标题、正文或标签", text: $model.query).textFieldStyle(.plain).focused($searchFocus)
-          .accessibilityLabel("搜索资料")
+      HStack {
+        TextField("搜索资料", text: $model.query, prompt: Text("搜索标题、正文或标签"))
+          .textFieldStyle(.roundedBorder).focused($searchFocus).accessibilityLabel("搜索资料")
         if !model.query.isEmpty {
-          Button {
-            model.query = ""
-          } label: {
-            Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
-          }.buttonStyle(.plain).accessibilityLabel("清除搜索")
-        } else {
-          Text("⌘F").font(.caption2).foregroundStyle(.tertiary)
+          Button("清除搜索", systemImage: "xmark.circle.fill") { model.query = "" }
+            .labelStyle(.iconOnly).buttonStyle(.borderless).help("清除搜索")
         }
-      }.padding(8).background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 7))
+      }
       HStack(spacing: 5) {
         filterMenu(
-          model.kind.isEmpty ? "类型" : kindName(model.kind), icon: "line.3.horizontal.decrease",
+          model.recordType.isEmpty
+            ? (model.kind.isEmpty ? "类型" : kindName(model.kind)) : recordName(model.recordType),
+          icon: "line.3.horizontal.decrease",
           active: !model.kind.isEmpty
         ) {
-          Button("全部类型") { model.kind = "" }
+          Button("全部类型") {
+            model.kind = ""
+            model.recordType = ""
+          }
+          if !model.facets.records.isEmpty {
+            Section("上下文记录") {
+              ForEach(model.facets.records, id: \.kind) { type in
+                Button("\(recordName(type.kind))（\(type.count)）") {
+                  model.kind = "record"
+                  model.recordType = type.kind
+                }
+              }
+            }
+          }
           ForEach(model.facets.kinds, id: \.kind) { k in
-            Button("\(kindName(k.kind))（\(k.count)）") { model.kind = k.kind }
+            Button("\(kindName(k.kind))（\(k.count)）") {
+              model.kind = k.kind
+              model.recordType = ""
+            }
           }
         }
         filterMenu(model.tag.isEmpty ? "标签" : model.tag, icon: "tag", active: !model.tag.isEmpty) {
@@ -110,8 +123,9 @@ struct BrowserPane: View {
     Menu(content: items, label: { Label(title, systemImage: icon).lineLimit(1) }).menuStyle(
       .borderlessButton
     )
-    .fixedSize(horizontal: false, vertical: true).font(.caption).foregroundStyle(
-      active ? Color.land : .secondary)
+    .menuIndicator(.hidden).fixedSize(horizontal: false, vertical: true).font(.caption)
+    .foregroundStyle(
+      active ? Color.accentColor : .secondary)
   }
   @ViewBuilder private var documentList: some View {
     if model.rows.isEmpty {
@@ -156,10 +170,10 @@ struct BrowserPane: View {
       Image(systemName: fileSymbol(r.kind)).font(.system(size: 15, weight: .medium)).frame(
         width: 28, height: 30
       )
-      .background(Color.land.opacity(0.09), in: RoundedRectangle(cornerRadius: 6))
+      .background(Color.accentColor.opacity(0.09), in: RoundedRectangle(cornerRadius: 6))
       .accessibilityHidden(true)
       VStack(alignment: .leading, spacing: 5) {
-        Text(r.title).font(.system(size: 14, weight: .semibold)).lineLimit(1)
+        Text(r.title).font(.body.weight(.semibold)).lineLimit(1)
         Text(r.summary.isEmpty ? kindName(r.kind) : r.summary).font(.callout).foregroundStyle(
           .secondary
         ).lineLimit(2)
@@ -178,26 +192,22 @@ struct BrowserPane: View {
     if model.changes.isEmpty {
       QuietState(icon: "clock.arrow.circlepath", title: "暂无索引变更", message: "新增、修改和移除的资料会显示在这里。")
     } else {
-      ScrollView {
-        LazyVStack(alignment: .leading, spacing: 0) {
-          ForEach(model.changes) { c in
-            Button {
-              if let id = c.doc { model.select(id) }
-            } label: {
-              HStack(alignment: .top, spacing: 9) {
-                Image(systemName: c.symbol).foregroundStyle(Color.land)
-                VStack(alignment: .leading, spacing: 5) {
-                  Text(c.label + " · " + (c.rel as NSString).lastPathComponent).lineLimit(1)
-                  Text(c.rel).font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                  Text(dateString(c.time, time: true)).font(.caption2).foregroundStyle(.secondary)
-                }
-                Spacer()
-              }.padding(12).contentShape(Rectangle())
-            }.buttonStyle(.plain).disabled(c.doc == nil)
-            Divider().padding(.leading, 12)
+      List(model.changes) { change in
+        Button {
+          if let id = change.doc { model.select(id) }
+        } label: {
+          Label {
+            VStack(alignment: .leading, spacing: 3) {
+              Text(change.label + " · " + (change.rel as NSString).lastPathComponent).lineLimit(1)
+              Text(change.rel).lineLimit(1)
+              Text(dateString(change.time, time: true))
+            }.foregroundStyle(.secondary)
+          } icon: {
+            Image(systemName: change.symbol).foregroundStyle(.tint)
           }
-        }
-      }
+          .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+        }.buttonStyle(.plain).disabled(change.doc == nil).padding(.vertical, 4)
+      }.listStyle(.inset)
     }
   }
   private var overview: some View {
@@ -214,13 +224,8 @@ struct BrowserPane: View {
             Spacer()
             Text(String(k.count)).monospacedDigit()
           }
-          GeometryReader { geo in
-            Capsule().fill(Color.land.opacity(0.18)).overlay(alignment: .leading) {
-              Capsule().fill(Color.land).frame(
-                width: geo.size.width * CGFloat(k.count) / CGFloat(max(1, model.totalInScope)))
-            }
-          }
-          .frame(height: 3).padding(.top, -10)
+          ProgressView(value: Double(k.count), total: Double(max(1, model.totalInScope)))
+            .progressViewStyle(.linear).accessibilityLabel(kindName(k.kind))
         }
         if let s = model.source {
           Divider()

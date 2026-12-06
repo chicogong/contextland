@@ -12,6 +12,7 @@ import {
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { BrowserService } from "../apps/macos/bridge/service.js";
 import { renderRecord } from "../packages/core/src/model.js";
@@ -64,6 +65,73 @@ afterEach(async () => {
   await rm(base, { recursive: true, force: true });
 });
 describe("Mac source browser", () => {
+  it("keeps area queries scoped and invalidates cached facets only after changes", async () => {
+    const other = join(base, "家庭资料");
+    await mkdir(other);
+    await writeFile(join(folder, "计划.md"), "准备秋季项目");
+    await writeFile(join(other, "录音.wav"), "fictional audio bytes");
+    const work = (await service.call("add", { path: folder, area: "work" })) as string;
+    const family = (await service.call("add", { path: other, area: "family" })) as string;
+    expect(await state()).toMatchObject([{ area: "work" }, { area: "family" }]);
+    const facets = (sids: string[]) => service.call("facets", { sids });
+    expect(await facets([work])).toMatchObject({
+      kinds: [{ kind: "markdown", count: 1 }],
+      tags: [],
+    });
+    expect(await facets([])).toMatchObject({ kinds: [], tags: [] });
+    expect((await query({ sids: [], query: "计划" })).total).toBe(0);
+    expect((await query({ sid: work, sids: [family] })).total).toBe(0);
+    expect(await service.call("changes", { sids: [] })).toEqual([]);
+    const file = (await query({ sids: [work] })).rows[0];
+    await service.call("tags", { id: file.id, tags: ["复盘"] });
+    expect(await facets([work])).toMatchObject({ tags: ["复盘"] });
+    expect(await facets([family])).toMatchObject({
+      tags: [],
+      kinds: [{ kind: "audio", count: 1 }],
+    });
+    await service.call("settings", {
+      sid: family,
+      name: "家庭",
+      area: "personal",
+      auto: false,
+      excludes: [],
+    });
+    await service.close();
+    service = await BrowserService.open(home, "unused-for-text");
+    expect(await state()).toMatchObject([{ area: "work" }, { area: "personal" }]);
+    expect((await query({ sids: [work, family] })).total).toBe(2);
+    await service.call("remove", { sid: family });
+    expect(await facets([work, family])).toMatchObject({ kinds: [{ kind: "markdown", count: 1 }] });
+  });
+  it("catalogs large media and archives without reading their contents", async () => {
+    for (const file of ["movie.mp4", "tape.mp3", "pack.zip"])
+      await writeFile(join(folder, file), "marker-only-in-binary-bytes");
+    await add();
+    expect((await query()).rows.map((r) => r.kind).sort()).toEqual(["archive", "audio", "video"]);
+    expect((await query({ query: "marker-only-in-binary-bytes" })).total).toBe(0);
+    for (const item of (await query()).rows)
+      expect(await service.call("detail", { id: item.id })).toMatchObject({ body: "", file: null });
+  });
+  it("opens an older library and reclassifies unchanged media while preserving notes and history", async () => {
+    await writeFile(join(folder, "海岸.mov"), "fictional media");
+    const sid = await add();
+    const [row] = (await query()).rows;
+    await service.call("tags", { id: row.id, tags: ["归档"] });
+    const prior = await service.call("changes", { sid });
+    await service.close();
+    const libraryPath = join(home, "library.json");
+    const library = JSON.parse(await readFile(libraryPath, "utf8"));
+    delete library.sources[0].area;
+    await writeFile(libraryPath, JSON.stringify(library));
+    const old = new DatabaseSync(join(home, "index.sqlite"));
+    old.prepare("UPDATE docs SET kind='file' WHERE id=?").run(row.id);
+    old.close();
+    service = await BrowserService.open(home, "unused-for-text");
+    expect(await state()).toMatchObject([{ id: sid, area: "unassigned" }]);
+    expect(await service.call("refresh", { sid })).toMatchObject({ reused: 1, modified: 0 });
+    expect((await query({ kind: "video" })).rows).toMatchObject([{ id: row.id, tags: ["归档"] }]);
+    expect(await service.call("changes", { sid })).toEqual(prior);
+  });
   it("lists ordinary files, reads CSV text and exposes native previews without indexing binary bytes", async () => {
     for (const name of ["观测图.PNG", "交班表.xlsx", "样本.bin", "无扩展名"])
       await writeFile(join(folder, name), Buffer.from("文件内的虚构标记"));

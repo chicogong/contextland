@@ -7,6 +7,7 @@
 | 0.1 release            | Cross-platform CI, inspected package, clean installation and registry verification / 安装与发布验证                                             |
 | Mac 0.2.0              | Read-only Drive, search and verified Markdown handoffs / 只读 Drive、检索与可追溯交接                                                           |
 | Mac 0.2.1              | Find ordinary local files, preview Drive photos and Office files on demand and follow incoming record references / 文件可见、按需预览与反向引用 |
+| Mac 0.3.0              | 资料主页、分区、原生阅读缩放和跨来源检索。Home, source areas, media inventory and native zoom.                                                  |
 
 ## 后续顺序 / Next milestones
 
@@ -17,3 +18,7 @@
 | 3 · 依据变化 / Evidence changes                   | Drive 文件更新后，复核者需要知道哪些已保存判断值得重看。Reviewers need to find decisions affected by a change.     | 以稳定 ID 关联用户明确授权的工作区，新旧判断可对照。重名和无权限原件有单独用例。Test version comparisons, duplicate names and permission boundaries.   |
 
 MCP、WebDAV 和其他来源适配仍是候选。优先级取决于能否缩短从原件到交接的步骤。Changes to the public format or publication boundaries require an ADR.
+
+下一轮继续用相同的万份资料分别测量首次索引、重复筛选和打开列表，并记录版本升级成本。已验收十万份混合资料。下一阶段在来源变更、硬盘离线与重新接入时重复测量。功能迭代按上述验收条件推进。
+
+Repeat the 10,000-file cold-index and warm-browse comparison on each release. The 100,000-file mixed inventory is covered. Repeat it with disconnected drives and source changes.

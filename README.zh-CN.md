@@ -1,10 +1,20 @@
-<p align="center"><img src="https://raw.githubusercontent.com/chicogong/contextland/main/assets/land.svg" width="72" height="75" alt="ContextLand 分层土地标志"></p>
+<p align="center"><img src="https://raw.githubusercontent.com/chicogong/contextland/main/assets/contextland.png" width="92" height="92" alt="ContextLand"></p>
 
-# ContextLand · 知识领地
+<h1 align="center">ContextLand · 知识领地</h1>
+<p align="center">在 Mac 上看见自己的资料，把有出处的判断交给个人 Agent。</p>
 
-交接时，下一位同事或 Agent 常会问，当时怎么决定的，依据在哪份原文里？用 ContextLand 在 Mac 上核对原件，把判断和证据一起存成 Markdown。团队可以用 Git 审阅修改，Codex 和 Claude Code 也可以检索同一份工作区。
+<p align="center">
+  <a href="https://github.com/chicogong/contextland/actions/workflows/ci.yml"><img src="https://github.com/chicogong/contextland/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"></a>
+  <a href="https://github.com/chicogong/contextland/releases/tag/mac-v0.3.0"><img src="https://img.shields.io/badge/macOS-0.3.0-316BB5" alt="Mac 0.3.0"></a>
+  <a href="https://www.npmjs.com/package/contextland"><img src="https://img.shields.io/npm/v/contextland?label=npm" alt="npm"></a>
+  <a href="https://github.com/chicogong/contextland/blob/main/LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-596573" alt="Apache 2.0"></a>
+</p>
 
-[English](./README.md) · [Mac 使用与构建](./apps/macos/README.md) · [开放格式](./docs/specification.md) · [架构](./docs/architecture.md)
+[下载 Mac 版 · Apple 芯片](https://github.com/chicogong/contextland/releases/download/mac-v0.3.0/ContextLand-Mac-0.3.0-arm64.zip) · [Mac 使用手册](./apps/macos/README.md) · [npm 命令行](https://www.npmjs.com/package/contextland) · [English](./README.md)
+
+拍摄素材在移动硬盘，家庭文件在 Drive，工作决定写在 Git。主页把这些位置里的资料放在一起，按个人、家庭、工作和学习浏览。选中云端材料时可以按需读取正文或预览。决定交给 Agent 的内容由你写成 Markdown，连同出处一起审阅，再选择是否提交到 GitHub。
+
+![原生 Mac 主页显示资料分区、上下文记录类别和最近更新的资料](./docs/images/library-home.png)
 
 ## 从 Google Drive 原文到下一班的交接记录
 
@@ -20,7 +30,7 @@
 
 3. 下一班或其 Agent 在同一工作区运行 `contextland search "北堤基准" --json` 即可找到记录，再用 `contextland get <记录ID> --json` 读取判断和依据。转发 Markdown 也会分享其中的摘录。要打开 Google 原件，接收人仍需有自己的 Drive 访问权限。
 
-Mac 客户端 0.2.1 可在 macOS 14 及以上从源码构建，也支持本机文件夹、Git 工作树和已有 ContextLand 工作区。下方单独提供 CLI 0.1.1 安装包。[Mac 构建步骤与文件支持范围](./apps/macos/README.md)
+Mac 0.3.0 下载包适用于 Apple 芯片和 macOS 14 及以上，已作本机 ad-hoc 签名，尚未通过 Apple 公证。CLI 0.1.1 可单独安装。[Mac 发布说明](https://github.com/chicogong/contextland/releases/tag/mac-v0.3.0) · [构建与文件支持范围](./apps/macos/README.md)
 
 ### 为什么有时只看见文件名
 
@@ -30,10 +40,10 @@ Mac 客户端 0.2.1 可在 macOS 14 及以上从源码构建，也支持本机�
 
 ## 建立知识库
 
-需要 Node.js 24+ 和 Git 2.36+。可安装的 npm 压缩包托管在 GitHub Releases。可以直接按 URL 安装，也可以下载后运行 `npm install -g ./contextland-0.1.1.tgz`。Git 使用自己的作者信息。[CLI 0.1.1 发布页](https://github.com/chicogong/contextland/releases/tag/v0.1.1)
+需要 Node.js 24+ 和 Git 2.36+。从公共 npm 注册表安装 CLI，Git 使用自己的作者信息。需要离线安装时，可下载同一份压缩包。[npm 包](https://www.npmjs.com/package/contextland) · [CLI 发布附件](https://github.com/chicogong/contextland/releases/tag/v0.1.1)
 
 ```sh
-npm install -g https://github.com/chicogong/contextland/releases/download/v0.1.1/contextland-0.1.1.tgz
+npm install -g contextland@0.1.1
 contextland --version
 contextland init ./research --template personal
 cd research

@@ -8,11 +8,13 @@ private func splitNames(_ text: String) -> [String] {
 }
 private final class SourceDraft: ObservableObject {
   @Published var name: String
+  @Published var area: ResourceArea
   @Published var exclusions: String
   @Published var auto: Bool
   @Published var saving = false
   init(_ source: LibrarySource) {
     name = source.name
+    area = source.area
     auto = source.auto
     exclusions = source.excludes.joined(separator: "，")
   }
@@ -38,6 +40,9 @@ struct SettingsSheet: View {
       Text(source.root).font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
       Divider()
       LabeledContent("来源名称") { TextField("名称", text: $form.name).frame(width: 255) }
+      Picker("资料分区", selection: $form.area) {
+        ForEach(ResourceArea.allCases, id: \.self) { Text($0.title).tag($0) }
+      }
       LabeledContent("管理模式") { Label("只读引用", systemImage: "eye") }
       Toggle(source.isCloud ? "每 5 分钟检查云端变更" : "检测文件变化并自动更新", isOn: $form.auto)
       VStack(alignment: .leading, spacing: 5) {
@@ -57,7 +62,8 @@ struct SettingsSheet: View {
           form.saving = true
           Task {
             if await model.save(
-              source, name: form.name, auto: form.auto, excludes: splitNames(form.exclusions))
+              source, name: form.name, area: form.area, auto: form.auto,
+              excludes: splitNames(form.exclusions))
             {
               dismiss()
             }

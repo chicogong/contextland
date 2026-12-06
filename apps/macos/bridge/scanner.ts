@@ -96,7 +96,7 @@ export async function inspect(
       content.warning = "桌面版保留此云文档的入口。可打开云端原文，或通过云端连接读取正文。";
       return content;
     }
-    if (visualPreview(content.kind) || content.kind === "drivefile") {
+    if (visualPreview(content.kind) || (!manifest && !format.extension)) {
       content.title = basename(rel);
       if (content.kind === "drivefile") {
         if (source.provider !== "drive-desktop") content.kind = "file";

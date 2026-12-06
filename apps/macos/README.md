@@ -4,6 +4,15 @@
 
 从 Google Drive、本机文件夹、Git 工作树或 ContextLand 工作区找到资料，核对原文，将判断整理为下一次工作可以直接使用的上下文记录。
 
+## 下载与资料主页
+
+[下载 Mac 0.3.0 · Apple 芯片](https://github.com/chicogong/contextland/releases/download/mac-v0.3.0/ContextLand-Mac-0.3.0-arm64.zip)，解压后把 ContextLand.app 拖进「应用程序」。需要 macOS 14 或以上。下载包采用 ad-hoc 签名，尚未通过 Apple 公证。也可按下方步骤从源码构建。
+
+- 按 ⌘1 回到主页。打开一个资料分区，再用「添加文件夹」、拖入 Finder 文件夹或连接 Drive，新来源就会归入该分区。已有来源可在「来源设置」调整，旧资料默认显示在「待归类」。
+- 主页可以打开最近的文件，按图片、视频、音频或压缩包浏览，也可以直接查看已有的决策、偏好等记录。⌘2 打开全部资料，⌘F 搜索当前范围。
+- 拖动分栏边界分配阅读空间。文本和图片可用触控板捏合，PDF 使用 PDFKit。⌘＋、⌘－、⌘0 调整或还原阅读大小。Office 文档使用系统快速查看。
+- 大型媒体和压缩包保留名称、路径与原件入口。可从 Finder 或 Drive 打开。选中的判断和引文可以单独导出为小型 Markdown，随后由你审阅是否进入 Git。
+
 ## 开始使用
 
 1. 打开 ContextLand.app。左栏和首次启动页都有「连接 Google Drive」。本机目录、Git 工作树可用「添加文件夹」。随包的虚构潮汐观测站可用「浏览示例资料」打开。
@@ -69,6 +78,7 @@ open apps/macos/dist/ContextLand.app
 pnpm check
 node scripts/smoke.mjs
 node apps/macos/Tools/package-smoke.mjs apps/macos/dist/ContextLand.app 10000
+node apps/macos/Tools/media-library-smoke.mjs apps/macos/dist/ContextLand.app
 node apps/macos/Tools/drive-package-smoke.mjs apps/macos/dist/ContextLand.app
 ```
 

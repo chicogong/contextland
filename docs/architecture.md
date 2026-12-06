@@ -8,6 +8,10 @@ The SwiftUI app in `apps/macos` reads local folders and selected Google Drive fo
 
 Mac 客户端用 SwiftUI 显示资料，通过随包的 Node 桥接程序读取本机或选定的 Google Drive 目录。SQLite 搜索索引保存在 Mac 上。用户可以把判断和原文依据保存为 Core v1 Markdown，交给 CLI 和 Agent 检索。[Drive 接入、缓存与出处记录](adr/0003-mac-drive.md)
 
+Each Mac source may have a local area assignment in `library.json`. Home and area views query the local index. A selected source, area or record type controls the list, search and timeline. Area assignments and preview caches stay on that Mac. An exported Markdown record can travel to a separate workspace for review.
+
+个人、家庭、工作和学习是本机资料分区，一个来源可归入一个分区。以前接入的来源默认待归类。主页和跨来源筛选使用 SQLite，浏览分区不会读取云端文件正文。下图说明导出记录后，Agent 怎样追溯原件。
+
 ## 文件关系 / File relationships
 
 ```mermaid

@@ -1,10 +1,20 @@
-<p align="center"><img src="https://raw.githubusercontent.com/chicogong/contextland/main/assets/land.svg" width="72" height="75" alt="ContextLand land layers"></p>
+<p align="center"><img src="https://raw.githubusercontent.com/chicogong/contextland/main/assets/contextland.png" width="92" height="92" alt="ContextLand"></p>
 
-# ContextLand
+<h1 align="center">ContextLand</h1>
+<p align="center">A Mac library for your own files and the evidence you share with a personal agent.</p>
 
-ContextLand helps the next person or agent answer two questions about a decision. What did we decide, and where can I check it? Read the original on your Mac, save your conclusion with its evidence in Markdown, and review changes in Git. Codex and Claude Code can search the same workspace.
+<p align="center">
+  <a href="https://github.com/chicogong/contextland/actions/workflows/ci.yml"><img src="https://github.com/chicogong/contextland/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"></a>
+  <a href="https://github.com/chicogong/contextland/releases/tag/mac-v0.3.0"><img src="https://img.shields.io/badge/macOS-0.3.0-316BB5" alt="Mac 0.3.0"></a>
+  <a href="https://www.npmjs.com/package/contextland"><img src="https://img.shields.io/npm/v/contextland?label=npm" alt="npm"></a>
+  <a href="https://github.com/chicogong/contextland/blob/main/LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-596573" alt="Apache 2.0"></a>
+</p>
 
-[简体中文](./README.zh-CN.md) · [Mac setup and usage](./apps/macos/README.en.md) · [File format](./docs/specification.md) · [Architecture](./docs/architecture.md)
+[Download for Apple silicon](https://github.com/chicogong/contextland/releases/download/mac-v0.3.0/ContextLand-Mac-0.3.0-arm64.zip) · [Mac guide](./apps/macos/README.en.md) · [CLI on npm](https://www.npmjs.com/package/contextland) · [简体中文](./README.zh-CN.md)
+
+Your footage might live on an external drive, family documents in Google Drive and project decisions in Git. Home brings these sources together across Personal, Family, Work and Learning. Read or preview a cloud file on demand, then choose the conclusion and evidence to put in Markdown. You decide which records belong in Git.
+
+![The native Mac home shows source areas, types of agent records and recently updated files](./docs/images/library-home.png)
 
 ## Hand off a decision from Google Drive
 
@@ -20,7 +30,7 @@ At a fictional tide station, the incoming shift needs to know which reference le
 
 3. From that workspace, the next shift or its agent can run `contextland search "北堤基准" --json` to find the decision, then `contextland get <record-id> --json` to read the evidence. The excerpt travels with the Markdown file. Opening the original still requires the recipient’s own Google Drive access.
 
-Build Mac 0.2.1 from source on macOS 14 or later. It also browses local folders, Git working trees and existing ContextLand workspaces. The separate CLI download below is version 0.1.1. [Mac build instructions and supported file types](./apps/macos/README.en.md)
+The Mac 0.3.0 download runs on Apple silicon with macOS 14 or later. It has an ad-hoc signature and has not been notarized by Apple. CLI 0.1.1 installs separately. [Mac release](https://github.com/chicogong/contextland/releases/tag/mac-v0.3.0) · [Build and supported formats](./apps/macos/README.en.md)
 
 ### When only the filename appears
 
@@ -30,10 +40,10 @@ Drive lists a folder before downloading any files. Select a photo or a Word, Exc
 
 ## Start a workspace
 
-Use Node.js 24+ and Git 2.36+. The released npm tarball is hosted on GitHub Releases. Install it by URL, or download it and run `npm install -g ./contextland-0.1.1.tgz`. Use your usual Git author identity. [CLI v0.1.1 release](https://github.com/chicogong/contextland/releases/tag/v0.1.1)
+Use Node.js 24+ and Git 2.36+. Install the CLI from the public npm registry and use your usual Git author identity. The same tarball is available as a release asset for offline installation. [npm package](https://www.npmjs.com/package/contextland) · [CLI release](https://github.com/chicogong/contextland/releases/tag/v0.1.1)
 
 ```sh
-npm install -g https://github.com/chicogong/contextland/releases/download/v0.1.1/contextland-0.1.1.tgz
+npm install -g contextland@0.1.1
 contextland --version
 contextland init ./research --template personal
 cd research

@@ -149,6 +149,7 @@ private enum DriveMode: String, CaseIterable {
         "drive-add",
         [
           "cloud": cloud,
+          "area": (m.area ?? .unassigned).rawValue,
           "name": String((trail.count == 1 ? "Google Drive · " + a.name : f.name).prefix(120)),
         ])
       await m.reload()
@@ -237,11 +238,13 @@ struct GoogleDriveSheet: View {
       if !panel.mounts.isEmpty {
         ForEach(panel.mounts) { d in
           HStack {
-            Image(systemName: "externaldrive.connected.to.line.below").foregroundStyle(Color.land)
+            Image(systemName: "externaldrive.connected.to.line.below").foregroundStyle(
+              Color.accentColor)
             Text(d.name).lineLimit(1)
             Spacer()
             Button("选择文件夹…") { chooseDirectory(d.root) }
-          }.padding(11).background(Color.land.opacity(0.065), in: RoundedRectangle(cornerRadius: 8))
+          }.padding(11).background(
+            Color.accentColor.opacity(0.065), in: RoundedRectangle(cornerRadius: 8))
         }
       } else {
         Text("未检测到标准 Drive 挂载目录。可选择自定义镜像位置，也可切换到云端账号。").font(.callout)
@@ -322,7 +325,7 @@ struct GoogleDriveSheet: View {
                 }.menuStyle(.borderlessButton).fixedSize()
               }
             }.padding(10).background(
-              Color.land.opacity(0.06), in: RoundedRectangle(cornerRadius: 7))
+              Color.accentColor.opacity(0.06), in: RoundedRectangle(cornerRadius: 7))
           }
         }
       }.frame(maxHeight: 145)

@@ -5,7 +5,9 @@ private struct MarkdownBlock: Identifiable {
 }
 struct MarkdownBody: View {
   private let blocks: [MarkdownBlock]
-  init(text: String, title: String) {
+  let zoom: Double
+  init(text: String, title: String, zoom: Double) {
+    self.zoom = zoom
     var parts: [MarkdownBlock] = []
     var paragraph: [String] = []
     var code: [String] = []
@@ -72,26 +74,29 @@ struct MarkdownBody: View {
     LazyVStack(alignment: .leading, spacing: 13) {
       ForEach(blocks) { b in
         switch b.style {
-        case "heading": inline(b.text).font(.system(size: 18, weight: .semibold)).padding(.top, 6)
+        case "heading":
+          inline(b.text).font(.system(size: 18 * zoom, weight: .semibold)).padding(.top, 6)
         case "bullet":
           HStack(alignment: .firstTextBaseline, spacing: 9) {
-            Text("•").foregroundStyle(Color.land)
+            Text("•").foregroundStyle(Color.accentColor)
             inline(b.text)
           }
         case "quote":
           HStack(spacing: 12) {
-            Rectangle().fill(Color.land.opacity(0.55)).frame(width: 3)
+            Rectangle().fill(Color.accentColor.opacity(0.55)).frame(width: 3)
             inline(b.text).foregroundStyle(.secondary)
           }.fixedSize(horizontal: false, vertical: true)
         case "code":
           ScrollView(.horizontal) {
-            Text(b.text).font(.system(.callout, design: .monospaced)).padding(10)
+            Text(b.text).font(.system(size: NSFont.smallSystemFontSize * zoom, design: .monospaced))
+              .padding(10)
           }.background(Color.primary.opacity(0.045), in: RoundedRectangle(cornerRadius: 6))
         case "rule": Divider()
         default: inline(b.text)
         }
       }
-    }.font(.system(size: 14)).lineSpacing(5).textSelection(.enabled).frame(
-      maxWidth: .infinity, alignment: .leading)
+    }.font(.system(size: NSFont.systemFontSize * zoom)).lineSpacing(5).textSelection(.enabled)
+      .frame(
+        maxWidth: .infinity, alignment: .leading)
   }
 }
