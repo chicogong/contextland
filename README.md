@@ -6,6 +6,10 @@ Keep knowledge in Markdown, review it in Git and keep original files in storage 
 
 [简体中文](https://github.com/chicogong/contextland/blob/main/README.zh-CN.md) · [File format](https://github.com/chicogong/contextland/blob/main/docs/specification.md) · [Architecture and decisions](https://github.com/chicogong/contextland/blob/main/docs/architecture.md)
 
+## Mac app
+
+Open existing folders, Git working trees and ContextLand workspaces in a native three-column browser. From a source checkout on macOS, build the standalone app with `pnpm mac:build`. [Mac app guide](apps/macos/README.md)
+
 ## Start a workspace
 
 Use Node.js 24 or newer and Git 2.36 or newer. Download `contextland-0.1.1.tgz` from the GitHub release. Run these commands from the download directory and use your usual Git author identity. [Download v0.1.1](https://github.com/chicogong/contextland/releases/download/v0.1.1/contextland-0.1.1.tgz)

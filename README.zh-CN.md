@@ -6,6 +6,10 @@
 
 [English](https://github.com/chicogong/contextland#readme) · [开放格式](https://github.com/chicogong/contextland/blob/main/docs/specification.md) · [架构与决策](https://github.com/chicogong/contextland/blob/main/docs/architecture.md)
 
+## Mac 客户端
+
+在原生三栏窗口中浏览已有文件夹、Git 工作树和 ContextLand 工作区。在 macOS 上从源码运行 `pnpm mac:build` 可生成独立应用。[使用与构建说明](apps/macos/README.md)
+
 ## 建立知识库
 
 需要 Node.js 24 或更高版本和 Git 2.36 或更高版本。先从 GitHub Release 下载 `contextland-0.1.1.tgz`。在下载目录运行下面的命令，使用自己的 Git 作者信息。[v0.1.1 安装包](https://github.com/chicogong/contextland/releases/download/v0.1.1/contextland-0.1.1.tgz)

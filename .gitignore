@@ -12,3 +12,4 @@ packages/cli/README*.md
 .contextland/
 storage/
 coverage/
+apps/macos/dist/
