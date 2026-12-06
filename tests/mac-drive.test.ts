@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, realpath, rename, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -277,6 +277,60 @@ describe("Google Drive and portable context", () => {
     });
     expect(await list({ query: "正文不应被读取" })).toEqual([]);
     expect((await detail((await list({ kind: "text" }))[0].id)).meta.onlineOnly).toBe(true);
+  });
+  it("reconnects a moved source by folder ID and restores the prior binding after a failed selection", async () => {
+    const sid = await add();
+    const r = (await list({ folder: "北堤" }))[0];
+    await service.call("tags", { id: r.id, tags: ["保留判断"] });
+    drive.docs[0].parents = ["elsewhere"];
+    expect(await refresh(sid)).toMatchObject({ error: expect.stringContaining("已移动") });
+    expect(
+      await service.call("drive-add", {
+        cloud: { ...cloud, parent: "elsewhere" },
+        name: "当前名称",
+      }),
+    ).toBe(sid);
+    expect(await list({ tag: "保留判断" })).toMatchObject([{ id: r.id }]);
+    await expect(
+      service.call("drive-add", { cloud: { ...cloud, parent: "invalid" }, name: "错误位置" }),
+    ).rejects.toThrow("已移动");
+    expect(await refresh(sid)).toMatchObject({ error: "", reused: 5 });
+  });
+  it("avoids attributing the previous desktop body to a different online-only Drive ID", async () => {
+    const folder = join(base, "mirror");
+    await mkdir(folder);
+    await writeFile(join(folder, "判断.txt"), "不可串用的旧正文");
+    const helper = join(base, "contextland-drive-key");
+    const setFacts = (id: string, onlineOnly: boolean) =>
+      writeFile(
+        helper,
+        `#!/bin/sh\ncat >/dev/null\necho '${JSON.stringify([{ driveID: id, onlineOnly }])}'\n`,
+        { mode: 0o700 },
+      );
+    await setFacts("OldFictionalID", false);
+    const sid = (await service.call("add", { path: folder, driveDesktop: true })) as string;
+    const r = (await list({ sid }))[0];
+    expect((await detail(r.id)).body).toContain("旧正文");
+    await setFacts("NewFictionalID", true);
+    await refresh(sid);
+    expect(await detail(r.id)).toMatchObject({
+      body: "",
+      meta: { driveID: "NewFictionalID", onlineOnly: true },
+    });
+  });
+  it("refreshes the bundled sample in place after an application bundle replacement", async () => {
+    const contents = join(base, "ContextLand.app/Contents");
+    const demo = join(contents, "Resources/Demo");
+    await mkdir(demo, { recursive: true });
+    await writeFile(join(demo, "example.txt"), "初版虚构示例");
+    await service.close();
+    service = await BrowserService.open(home, join(contents, "Helpers/pdf-text"), () => {}, drive);
+    const sid = (await service.call("add", { path: demo })) as string;
+    await rename(demo, `${demo}-old`);
+    await mkdir(demo);
+    await writeFile(join(demo, "example.txt"), "新版虚构示例");
+    expect(await refresh(sid)).toMatchObject({ error: "" });
+    expect(await list({ sid, query: "新版虚构示例" })).toHaveLength(1);
   });
   it("retains the restricted sensitivity of a source record in the exported note", async () => {
     const dir = join(base, "restricted-fixture");

@@ -105,7 +105,19 @@ export class Preferences {
         s.cloud.account.name === cloud.account.name &&
         s.cloud.account.managed === cloud.account.managed,
     );
-    if (existing) return existing;
+    if (existing) {
+      const prior = existing.cloud;
+      if (
+        prior &&
+        prior.parent === cloud.parent &&
+        prior.rootId === cloud.rootId &&
+        prior.resourceKey === cloud.resourceKey
+      )
+        return existing;
+      const next = sourceSchema.parse({ ...existing, cloud });
+      await this.save(this.library.sources.map((s) => (s.id === existing.id ? next : s)));
+      return next;
+    }
     const source = sourceSchema.parse({
       id: randomUUID(),
       name,

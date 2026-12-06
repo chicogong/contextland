@@ -1,6 +1,6 @@
 import { existsSync, renameSync } from "node:fs";
 import { lstat } from "node:fs/promises";
-import { join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { desktopFiles, placeholder } from "./desktop-files.js";
 import { webLink } from "./drive-types.js";
@@ -136,7 +136,10 @@ export async function scan(
   db.exec("BEGIN IMMEDIATE");
   try {
     const identity = await rootIdentity(source);
-    if (previous?.identity && previous.identity !== identity)
+    const contents = dirname(dirname(pdfTool));
+    const bundledDemo =
+      basename(contents) === "Contents" && source.root === join(contents, "Resources", "Demo");
+    if (previous?.identity && previous.identity !== identity && !bundledDemo)
       throw new Error("原路径已指向其他文件夹。请核对后作为新来源添加。");
     let paths: Iterable<string> | AsyncIterable<string> = targeted ? touched : walk(source);
     let facts: Awaited<ReturnType<typeof desktopFiles>> | undefined;
@@ -170,13 +173,19 @@ export async function scan(
               "SELECT title,body,kind,intrinsic,meta FROM docs WHERE sid=? AND rel=? AND modified=? AND bytes=?",
             )
             .get(sid, rel, Number(s.mtimeMs) / 1000, bytes);
-          if (cached)
+          const cachedMeta = cached ? JSON.parse(String(cached.meta)) : undefined;
+          const [oldDevice, oldInode] = before.split(":").slice(-5, -3);
+          const sameFile =
+            fact.driveID && cachedMeta?.driveID
+              ? fact.driveID === cachedMeta.driveID
+              : oldDevice === String(s.dev) && oldInode === String(s.ino);
+          if (cached && sameFile)
             Object.assign(content, {
               title: String(cached.title),
               body: String(cached.body),
               kind: String(cached.kind),
               intrinsic: JSON.parse(String(cached.intrinsic)),
-              meta: JSON.parse(String(cached.meta)),
+              meta: cachedMeta,
             });
         }
         content.meta.onlineOnly = fact.onlineOnly;

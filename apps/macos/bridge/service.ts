@@ -227,12 +227,13 @@ export class BrowserService {
           const { cloud, name } = z
             .object({ cloud: cloudSchema, name: z.string().min(1).max(120) })
             .parse(params);
-          const existing = new Set(this.prefs.library.sources.map((s) => s.id));
+          const before = this.prefs.library.sources;
           const s = await this.prefs.addCloud(cloud, name);
           const stats = await this.refresh(s.id);
-          if (stats.error && !existing.has(s.id)) {
-            await this.prefs.save(this.prefs.library.sources.filter((a) => a.id !== s.id));
-            forget(this.index.db, s.id);
+          if (stats.error) {
+            const prior = before.find((p) => p.id === s.id);
+            if (prior !== s) await this.prefs.save(before);
+            if (!prior) forget(this.index.db, s.id);
             this.notify();
             throw new Error(stats.error);
           }
