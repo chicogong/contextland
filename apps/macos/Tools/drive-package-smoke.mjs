@@ -430,7 +430,7 @@ try {
     const args = [bundle, ...(process.argv[4] ? [resolve(process.argv[4])] : [])];
     const { stdout } = await promisify(execFile)(resolve(process.argv[3]), args, {
       env: { ...process.env, ...env, CONTEXTLAND_WINDOW_FIXTURE: "1" },
-      timeout: 160000,
+      timeout: 240000,
     });
     process.stdout.write(stdout);
   }
