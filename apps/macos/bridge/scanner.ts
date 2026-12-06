@@ -6,11 +6,18 @@ import { parseEntry } from "../../../packages/core/src/catalog.js";
 import { info, readText } from "../../../packages/core/src/files.js";
 import { markdown } from "../../../packages/core/src/model.js";
 import { pointer } from "./drive-types.js";
+import { fileFormat, previewLimitMiB, visualPreview } from "./file-format.js";
 import type { LibrarySource } from "./preferences.js";
 
 const run = promisify(execFile);
 const skip = new Set(["node_modules", "storage", "build", "dist", "deriveddata"]);
-const extensions = new Set([".md", ".markdown", ".txt", ".pdf"]);
+export async function pdfText(
+  tool: string,
+  path: string,
+): Promise<{ text: string; warning: string }> {
+  const { stdout } = await run(tool, [path], { maxBuffer: 10 * 1024 * 1024, timeout: 30000 });
+  return JSON.parse(stdout);
+}
 export function ignored(relative: string, source: LibrarySource) {
   return relative
     .split("/")
@@ -31,13 +38,7 @@ export async function* walk(source: LibrarySource, dir = ""): AsyncGenerator<str
     const rel = dir ? `${dir}/${entry.name}` : entry.name;
     if (ignored(rel, source) || entry.isSymbolicLink()) continue;
     if (entry.isDirectory()) yield* walk(source, rel);
-    else if (
-      entry.isFile() &&
-      (extensions.has(extname(rel).toLowerCase()) ||
-        (source.provider === "drive-desktop" && rel !== "contextland.yaml") ||
-        (source.kind === "contextland" && /^(sources|entities)\/.+\.ya?ml$/.test(rel)))
-    )
-      yield rel;
+    else if (entry.isFile() && rel !== "contextland.yaml") yield rel;
   }
 }
 export interface Metadata {
@@ -51,6 +52,7 @@ export interface Metadata {
   contentLoaded?: boolean;
   contentHash?: string;
   cacheFile?: string;
+  cacheExtension?: string;
   onlineOnly?: boolean;
   key?: string;
   level?: string;
@@ -75,10 +77,12 @@ export async function inspect(
   pdfTool: string,
 ): Promise<Content> {
   const ext = extname(rel).toLowerCase();
+  const format = fileFormat({ name: rel });
+  const manifest = source.kind === "contextland" && /^(sources|entities)\/.+\.ya?ml$/.test(rel);
   const plainTitle = basename(rel, extname(rel));
   const content: Content = {
     title: plainTitle,
-    kind: ext === ".pdf" ? "pdf" : ext === ".txt" ? "text" : "markdown",
+    kind: manifest ? "markdown" : format.kind,
     body: "",
     intrinsic: [],
     meta: {},
@@ -92,35 +96,27 @@ export async function inspect(
       content.warning = "桌面版保留此云文档的入口。可打开云端原文，或通过云端连接读取正文。";
       return content;
     }
-    if (
-      source.provider === "drive-desktop" &&
-      !extensions.has(ext) &&
-      !(source.kind === "contextland" && /^(sources|entities)\/.+\.ya?ml$/i.test(rel))
-    ) {
-      return {
-        ...content,
-        title: basename(rel),
-        kind: "drivefile",
-        warning: "已索引文件名和路径，可在 Finder 或云端查看原件。",
-      };
+    if (visualPreview(content.kind) || content.kind === "drivefile") {
+      content.title = basename(rel);
+      if (content.kind === "drivefile") {
+        if (source.provider !== "drive-desktop") content.kind = "file";
+        content.warning = "此格式已按名称和路径收录。可在 Finder 中查看原件。";
+      }
+      return content;
     }
-    if (ext === ".pdf") {
-      if (bytes > 100 * 1024 * 1024) {
+    if (content.kind === "pdf") {
+      if (bytes > previewLimitMiB("pdf") * 1024 * 1024) {
         content.warning = "PDF 超过 100 MiB，仅索引文件名。";
         return content;
       }
-      const { stdout } = await run(pdfTool, [file], {
-        maxBuffer: 10 * 1024 * 1024,
-        timeout: 30000,
-      });
-      const pdf = JSON.parse(stdout) as { text: string; warning: string };
+      const pdf = await pdfText(pdfTool, file);
       content.body = pdf.text;
       content.warning = pdf.warning;
       return content;
     }
     const text = await readText(file);
     content.body = text;
-    if (ext === ".txt") return content;
+    if (content.kind === "text") return content;
     const raw = markdown(text);
     const parsed = parseEntry(rel, text);
     if (parsed?.kind === "record") {

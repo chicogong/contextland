@@ -64,6 +64,23 @@ afterEach(async () => {
   await rm(base, { recursive: true, force: true });
 });
 describe("Mac source browser", () => {
+  it("lists ordinary files, reads CSV text and exposes native previews without indexing binary bytes", async () => {
+    for (const name of ["观测图.PNG", "交班表.xlsx", "样本.bin", "无扩展名"])
+      await writeFile(join(folder, name), Buffer.from("文件内的虚构标记"));
+    await writeFile(join(folder, "读数.csv"), "站点,数值\n北堤,1.38");
+    await add();
+    expect((await query()).total).toBe(5);
+    expect((await query({ query: "北堤" })).rows).toMatchObject([{ kind: "text" }]);
+    expect((await query({ query: "虚构标记" })).total).toBe(0);
+    for (const kind of ["image", "office"]) {
+      const { id, rel } = (await query({ kind })).rows[0];
+      expect(await service.call("detail", { id })).toMatchObject({
+        body: "",
+        file: join(folder, rel),
+      });
+    }
+    expect((await query({ kind: "file" })).total).toBe(2);
+  });
   it("adds folder and Git worktree independently, scopes identical paths, and disconnects read-only", async () => {
     const second = join(base, "worktree");
     await mkdir(second);
@@ -218,6 +235,17 @@ describe("Mac source browser", () => {
       body: "正文",
       meta: { key: "rec_one", level: "internal" },
       links: [{ id: manifest.id, key: "src_orig" }],
+    });
+    expect(await service.call("detail", { id: manifest.id })).toMatchObject({
+      backlinks: [{ id: record.id, key: "rec_one" }],
+      moreBacklinks: false,
+    });
+    const other = join(base, "另一个交接项目");
+    await mkdir(other);
+    await writeFile(join(other, "other.md"), await readFile(join(folder, "records", "a.md")));
+    await add(other);
+    expect(await service.call("detail", { id: manifest.id })).toMatchObject({
+      backlinks: [{ id: record.id, key: "rec_one" }],
     });
     expect(await service.call("locate", { id: manifest.id, original: true })).toBe(
       join(folder, "storage", "e.txt"),

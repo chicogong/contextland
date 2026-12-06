@@ -48,8 +48,13 @@ struct ContextNoteSheet: View {
             }.menuStyle(.borderlessButton).fixedSize()
           }
         }
-        TextEditor(text: $draft.excerpt).font(.callout).border(.quaternary).accessibilityLabel(
-          "原文摘录")
+        if detail.body.isEmpty {
+          Text("这份资料没有已索引的正文。你可以写下看到的内容和自己的判断。")
+            .font(.callout).foregroundStyle(.secondary)
+        } else {
+          TextEditor(text: $draft.excerpt).font(.callout).border(.quaternary).accessibilityLabel(
+            "原文摘录")
+        }
         Text("原件位置与索引版本将随记录保存。预览后可复制给 Agent 或保存为 Markdown。").font(.caption).foregroundStyle(
           .secondary)
       } else {
@@ -109,6 +114,21 @@ struct ContextNoteSheet: View {
       save.title = "保存上下文记录"
       save.allowedContentTypes = [UTType(filenameExtension: "md") ?? .plainText]
       save.canCreateDirectories = true
+      if let source = model.sources.first(where: {
+        $0.id == detail.item.sid && $0.kind == "contextland"
+      }) {
+        let root = URL(fileURLWithPath: source.root, isDirectory: true).standardizedFileURL
+        let records = root.appendingPathComponent("records", isDirectory: true)
+        let values = try? records.resourceValues(forKeys: [
+          .isDirectoryKey, .isSymbolicLinkKey, .isWritableKey,
+        ])
+        if root.path
+          != Bundle.main.resourceURL?.appendingPathComponent("Demo").standardizedFileURL.path,
+          values?.isDirectory == true, values?.isSymbolicLink == false, values?.isWritable == true
+        {
+          save.directoryURL = records
+        }
+      }
       save.nameFieldStringValue =
         String(
           draft.title.replacingOccurrences(of: "/", with: "／").replacingOccurrences(

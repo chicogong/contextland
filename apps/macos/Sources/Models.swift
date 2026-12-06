@@ -36,7 +36,7 @@ struct DocumentRow: Decodable, Identifiable, Equatable {
   let bytes: Int
   let tags: [String]
   let warning: String
-  var date: Date { Date(timeIntervalSince1970: modified) }
+  var visualPreview: Bool { kind == "image" || kind == "office" }
 }
 struct PageResult: Decodable {
   let rows: [DocumentRow]
@@ -53,7 +53,7 @@ struct Facets: Decodable {
 }
 struct Meta: Decodable {
   let key, level, recordType, status, objectKey, digest: String?
-  let driveID, webURL, drivePath, revision, contentHash: String?
+  let driveID, webURL, revision: String?
   let contentLoaded, onlineOnly: Bool?
 }
 struct RelatedItem: Decodable {
@@ -65,7 +65,8 @@ struct Detail: Decodable {
   let body, stamp: String
   let intrinsic, local: [String]
   let meta: Meta
-  let links: [RelatedItem]
+  let links, backlinks: [RelatedItem]
+  let moreBacklinks: Bool
   let file: String?
 }
 struct Change: Decodable, Identifiable {
@@ -102,7 +103,7 @@ func kindName(_ kind: String) -> String {
   [
     "markdown": "Markdown", "pdf": "PDF", "text": "纯文本", "record": "上下文记录", "manifest": "原件清单",
     "entity": "实体", "gdoc": "Google 文档", "gsheet": "Google 表格", "gslides": "Google 幻灯片",
-    "drivefile": "云端文件",
+    "drivefile": "其他 Drive 文件", "file": "其他本机文件", "image": "图片", "office": "Office 文档",
   ][kind] ?? kind
 }
 func fileSymbol(_ kind: String) -> String {
@@ -110,6 +111,7 @@ func fileSymbol(_ kind: String) -> String {
     "markdown": "doc.text", "pdf": "doc.richtext", "text": "doc.plaintext",
     "gdoc": "doc.text", "gsheet": "tablecells", "gslides": "play.rectangle", "drivefile": "doc",
     "record": "text.book.closed", "manifest": "link", "entity": "square.stack.3d.up",
+    "image": "photo", "office": "doc.richtext",
   ][kind] ?? "doc"
 }
 func dateString(_ timestamp: Double, time: Bool = false) -> String {

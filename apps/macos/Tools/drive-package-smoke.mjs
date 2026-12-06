@@ -34,12 +34,32 @@ const formats = {
   [slides]: ["text/plain"],
 };
 const pdf = await readFile(join(bundle, "Contents/Resources/Demo/手册/潮位观测表.pdf"));
+const picture = join(temp, "现场照片.png");
+execFileSync(
+  "/usr/bin/sips",
+  [
+    "-s",
+    "format",
+    "png",
+    join(bundle, "Contents/Resources/Demo/手册/潮位观测表.pdf"),
+    "--out",
+    picture,
+  ],
+  { stdio: "ignore" },
+);
+const officeMime = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
 const body = Buffer.from("潮标采用北堤基准。\n值班人须二次核对。\n");
 const bodies = {
   DocFiction: body,
   SheetFiction: Buffer.from("站点\t读数\n北堤\t1.38\n"),
   SlidesFiction: Buffer.from("虚构观测培训提纲"),
   PdfFiction: pdf,
+  PictureFiction: await readFile(picture),
+  OfficeFiction: execFileSync(
+    "/usr/bin/textutil",
+    ["-format", "txt", "-fontsize", "20", "-convert", "docx", "-stdin", "-stdout"],
+    { input: "TIDE WATCH 42\n虚构值班手册\n交班前复核潮位。" },
+  ),
 };
 let quota = false,
   downloads = 0,
@@ -59,9 +79,9 @@ function item(id, name, mimeType, parent) {
     f.exportLinks = Object.fromEntries(
       formats[mimeType].map((t) => [t, `https://www.googleapis.com/fixture/export/${id}`]),
     );
-  if (id === "PdfFiction") {
-    f.size = String(pdf.length);
-    f.md5Checksum = createHash("md5").update(pdf).digest("hex");
+  if (bodies[id] && !formats[mimeType]) {
+    f.size = String(bodies[id].length);
+    f.md5Checksum = createHash("md5").update(bodies[id]).digest("hex");
   }
   return f;
 }
@@ -72,6 +92,8 @@ const docs = [
   item("SheetFiction", "读数", sheet, "StationFiction"),
   item("SlidesFiction", "观测培训", slides, "StationFiction"),
   item("PdfFiction", "潮位表.pdf", "application/pdf", "StationFiction"),
+  item("PictureFiction", "现场照片.png", "image/png", "StationFiction"),
+  item("OfficeFiction", "值班手册.docx", officeMime, "StationFiction"),
 ];
 const key = join(temp, "fixture.key"),
   cert = join(temp, "fixture.pem"),
@@ -171,10 +193,11 @@ const fixture = https.createServer(
     if (p.startsWith("/fixture/export/") || u.searchParams.get("alt") === "media") {
       const data = bodies[id];
       if (!data) return json({}, 404);
+      const mime = docs.find((f) => f.id === id)?.mimeType;
       if (req.method === "GET") downloads++;
       res.writeHead(200, {
         "content-length": data.length,
-        "content-type": id === "PdfFiction" ? "application/pdf" : "text/plain",
+        "content-type": formats[mime] ? "text/plain" : (mime ?? "application/octet-stream"),
       });
       res.end(data);
       return;
@@ -229,7 +252,7 @@ try {
     cloud: { account: acct, rootId: "root", parent: "root", folder: "StationFiction" },
   });
   const all = await rpc.call("list", { sid: source });
-  assert.equal(all.total, 4);
+  assert.equal(all.total, 6);
   assert.equal(downloads, 0);
   assert(nextPages > 0);
   const rootSource = await rpc.call("drive-add", {
@@ -243,6 +266,9 @@ try {
   await rpc.call("remove", { sid: rootSource });
   let evidence;
   for (const row of all.rows) {
+    const before = downloads;
+    assert.equal((await rpc.call("detail", { id: row.id })).file, null);
+    assert.equal(downloads, before);
     await rpc.call("drive-read", { id: row.id });
     const d = await rpc.call("detail", { id: row.id });
     assert.equal(d.meta.contentLoaded, true);
@@ -260,8 +286,12 @@ try {
       assert.equal((await readFile(d.file)).compare(pdf), 0);
       assert.match(d.body, /现场校对记录/);
     }
+    if (row.kind === "image" || row.kind === "office") {
+      assert.deepEqual(await readFile(d.file), bodies[d.meta.driveID]);
+      assert.equal(d.body, "");
+    }
   }
-  assert(downloads >= 4);
+  assert(downloads >= 6);
   const note = await rpc.call("context-note", {
     id: evidence.item.id,
     sourceID: source,
@@ -400,7 +430,7 @@ try {
     const args = [bundle, ...(process.argv[4] ? [resolve(process.argv[4])] : [])];
     const { stdout } = await promisify(execFile)(resolve(process.argv[3]), args, {
       env: { ...process.env, ...env, CONTEXTLAND_WINDOW_FIXTURE: "1" },
-      timeout: 160000,
+      timeout: 240000,
     });
     process.stdout.write(stdout);
   }

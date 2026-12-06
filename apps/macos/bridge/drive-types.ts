@@ -1,6 +1,6 @@
 import { readdir, realpath } from "node:fs/promises";
 import { homedir } from "node:os";
-import { basename, join, resolve } from "node:path";
+import { join, resolve } from "node:path";
 import { z } from "zod";
 import { within } from "../../../packages/core/src/files.js";
 
@@ -113,19 +113,4 @@ export const remoteFileSchema = z.object({
 export type RemoteFile = z.infer<typeof remoteFileSchema>;
 export function versionOf(f: RemoteFile) {
   return [f.modifiedTime || "", f.version || "", f.md5Checksum || "", f.size || ""].join("|");
-}
-export function driveFormat(f: Pick<RemoteFile, "name" | "mimeType">) {
-  const mime = f.mimeType,
-    name = basename(f.name).toLowerCase();
-  if (mime === "application/vnd.google-apps.document") return { kind: "gdoc", extension: "txt" };
-  if (mime === "application/vnd.google-apps.spreadsheet")
-    return { kind: "gsheet", extension: "tsv" };
-  if (mime === "application/vnd.google-apps.presentation")
-    return { kind: "gslides", extension: "txt" };
-  if (mime.startsWith("application/vnd.google-apps.")) return { kind: "drivefile", extension: "" };
-  if (mime === "application/pdf" || name.endsWith(".pdf")) return { kind: "pdf", extension: "pdf" };
-  if (mime === "text/markdown" || /\.(markdown|md)$/.test(name))
-    return { kind: "markdown", extension: "md" };
-  if (mime.startsWith("text/") || name.endsWith(".txt")) return { kind: "text", extension: "txt" };
-  return { kind: "drivefile", extension: "" };
 }

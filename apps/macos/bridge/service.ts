@@ -8,9 +8,11 @@ import { keyFor, mounted } from "../../../packages/core/src/storage.js";
 import { openSpace } from "../../../packages/core/src/workspace.js";
 import { noteArgs, renderNote } from "./context-note.js";
 import { forget, openIndex, retag, scan } from "./database.js";
+import { desktopFiles } from "./desktop-files.js";
 import { type DriveAccess, DriveClient } from "./drive-client.js";
 import { cacheCloudFile, previewDir, previewPath, scanCloud } from "./drive-index.js";
 import { accountSchema, cloudSchema, desktopMounts, driveId } from "./drive-types.js";
+import { visualPreview } from "./file-format.js";
 import { cleanTags, Preferences } from "./preferences.js";
 import { changes, detail, facets, list, requireRow, searchOptions } from "./queries.js";
 import { checkedPath, ignored } from "./scanner.js";
@@ -294,13 +296,28 @@ export class BrowserService {
         const s = this.prefs.get(String(r.sid));
         let file: string | null = null;
         if (s.cloud && result.meta.cacheFile) {
-          const cached = previewPath(this.prefs.home, s.id, result.meta.cacheFile);
+          const cached = previewPath(
+            this.prefs.home,
+            s.id,
+            result.meta.cacheFile,
+            result.meta.cacheExtension,
+          );
           if ((await info(cached))?.isFile()) file = cached;
-        } else if (r.kind === "pdf" && !s.cloud && !result.meta.onlineOnly) {
+        } else if (
+          !s.cloud &&
+          !result.meta.onlineOnly &&
+          (r.kind === "pdf" || visualPreview(String(r.kind)))
+        ) {
           try {
-            file = await checkedPath(s.root, String(r.rel));
+            const rel = String(r.rel);
+            const path = await checkedPath(s.root, rel);
+            if (s.provider === "drive-desktop") {
+              const facts = await desktopFiles(s.root, [rel], this.pdfTool);
+              result.meta.onlineOnly = facts.get(rel)?.onlineOnly ?? true;
+            }
+            if (!result.meta.onlineOnly) file = path;
           } catch {
-            /* Keep cached PDF text available offline. */
+            /* The index remains usable while the original is offline. */
           }
         }
         return {
