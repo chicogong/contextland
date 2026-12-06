@@ -254,7 +254,17 @@ func test() throws {
     _ = try expect("AXStaticText", "已缓存此版本的正文")
     _ = try expect("AXStaticText", "值班人须二次核对")
     try screenshot("cloud-reader")
-    print("PASS · 真实窗口选择虚构云端账号、浏览目录、连接、按需读取 Google 文档并显示正文")
+    try press("AXButton", "整理为上下文")
+    let decision = "下一班继续使用北堤基准，交班前复核两次。"
+    let evidence = "值班人须二次核对。"
+    try typeText(try expect("AXTextArea", "你的结论"), decision)
+    try typeText(try expect("AXTextArea", "原文摘录"), evidence)
+    try press("AXButton", "预览上下文")
+    _ = try expect("AXStaticText", "https://drive.google.com/open?id=DocFiction")
+    _ = try expect("AXStaticText", decision)
+    _ = try expect("AXStaticText", "> " + evidence)
+    try screenshot("cloud-record")
+    print("PASS · 在实际窗口从 Google 文档读取正文，核对结论、引文与原件链接")
   }
 
 }

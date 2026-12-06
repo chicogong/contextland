@@ -2,13 +2,25 @@
 
 # ContextLand
 
-Keep knowledge in Markdown, review it in Git and keep original files in storage you control. Codex and Claude Code can use the same records, source IDs and portable skill.
+ContextLand helps the next person or agent answer two questions about a decision. What did we decide, and where can I check it? Read the original on your Mac, save your conclusion with its evidence in Markdown, and review changes in Git. Codex and Claude Code can search the same workspace.
 
-[简体中文](https://github.com/chicogong/contextland/blob/main/README.zh-CN.md) · [File format](https://github.com/chicogong/contextland/blob/main/docs/specification.md) · [Architecture and decisions](https://github.com/chicogong/contextland/blob/main/docs/architecture.md)
+[简体中文](./README.zh-CN.md) · [Mac setup and usage](./apps/macos/README.en.md) · [File format](./docs/specification.md) · [Architecture](./docs/architecture.md)
 
-## Mac app
+## Hand off a decision from Google Drive
 
-The native Mac browser connects Google Drive, existing folders, Git working trees and ContextLand workspaces. Choose **连接 Google Drive** in the sidebar to select a desktop sync directory or sign in and choose a cloud folder. Read a document, capture a conclusion and a checked quotation, then save a portable ContextLand Markdown record with its original link and version evidence. Build the standalone app with `pnpm mac:build`. [Mac app guide](apps/macos/README.md)
+At a fictional tide station, the incoming shift needs to know which reference level to use. Its Google Doc says to use the north embankment reference and to check twice. These two screenshots follow that document through the native Mac app. The interface is in Simplified Chinese.
+
+1. Choose **连接 Google Drive** (Connect Google Drive) in the sidebar. Select a Drive for desktop folder, or sign in with read-only Drive access and choose a cloud folder. A cloud connection lists names and paths first. Select the handoff document and click **读取正文并索引** (Read and index text) to read and search its contents.
+
+![The Mac app with Connect Google Drive in the sidebar, the handoff document selected in the middle and the two original instructions on the right](./docs/images/drive-reader.png)
+
+2. Click **整理为上下文** (Create a context record). Write the decision for the next shift and quote the sentence that supports it. ContextLand checks the quotation against the indexed text. Preview the Markdown, then save it in the workspace’s `records/` folder. The record carries the original link, Drive file ID, indexed modification time and a SHA-256 digest of the evidence read.
+
+![Markdown preview showing the incoming shift’s decision, its checked quotation, the link to the original Google Doc and controls to copy or save the record](./docs/images/context-record.png)
+
+3. From that workspace, the next shift or its agent can run `contextland search "北堤基准" --json` to find the decision, then `contextland get <record-id> --json` to read the evidence. The excerpt travels with the Markdown file. Opening the original still requires the recipient’s own Google Drive access.
+
+Build Mac 0.2.0 from source on macOS 14 or later. It also browses local folders, Git working trees and existing ContextLand workspaces. The separate CLI download below is version 0.1.1. [Mac build instructions and supported file types](./apps/macos/README.en.md)
 
 ## Start a workspace
 

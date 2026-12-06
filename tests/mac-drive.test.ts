@@ -3,6 +3,7 @@ import { mkdir, mkdtemp, realpath, rename, rm, writeFile } from "node:fs/promise
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import * as desktopMetadata from "../apps/macos/bridge/desktop-files.js";
 import type { DriveAccess } from "../apps/macos/bridge/drive-client.js";
 import {
   type Account,
@@ -115,6 +116,7 @@ beforeEach(async () => {
 });
 afterEach(async () => {
   await service.close();
+  vi.restoreAllMocks();
   vi.unstubAllEnvs();
   await rm(base, { force: true, recursive: true });
 });
@@ -238,10 +240,9 @@ describe("Google Drive and portable context", () => {
       join(mount, "原稿.gdoc"),
       JSON.stringify({ url: "https://docs.google.com/document/d/FictionalABC/edit" }),
     );
-    await writeFile(
-      join(base, "contextland-drive-key"),
-      '#!/usr/bin/env node\nlet b="";process.stdin.on("data",d=>b+=d).on("end",()=>console.log(JSON.stringify(JSON.parse(b).map(p=>({onlineOnly:p.endsWith("offline.txt")})))));\n',
-      { mode: 0o700 },
+    vi.spyOn(desktopMetadata, "desktopFiles").mockImplementation(
+      async (_root, paths) =>
+        new Map(paths.map((rel) => [rel, { onlineOnly: rel === "offline.txt" }])),
     );
     await writeFile(join(mount, "手绘图.psd"), "binary fixture");
     const sid = "fictional-legacy";
@@ -300,18 +301,15 @@ describe("Google Drive and portable context", () => {
     const folder = join(base, "mirror");
     await mkdir(folder);
     await writeFile(join(folder, "判断.txt"), "不可串用的旧正文");
-    const helper = join(base, "contextland-drive-key");
-    const setFacts = (id: string, onlineOnly: boolean) =>
-      writeFile(
-        helper,
-        `#!/bin/sh\ncat >/dev/null\necho '${JSON.stringify([{ driveID: id, onlineOnly }])}'\n`,
-        { mode: 0o700 },
-      );
-    await setFacts("OldFictionalID", false);
+    const status = vi
+      .spyOn(desktopMetadata, "desktopFiles")
+      .mockResolvedValue(new Map([["判断.txt", { driveID: "OldFictionalID", onlineOnly: false }]]));
     const sid = (await service.call("add", { path: folder, driveDesktop: true })) as string;
     const r = (await list({ sid }))[0];
     expect((await detail(r.id)).body).toContain("旧正文");
-    await setFacts("NewFictionalID", true);
+    status.mockResolvedValue(
+      new Map([["判断.txt", { driveID: "NewFictionalID", onlineOnly: true }]]),
+    );
     await refresh(sid);
     expect(await detail(r.id)).toMatchObject({
       body: "",
