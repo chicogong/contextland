@@ -10,7 +10,7 @@
   <a href="https://github.com/chicogong/contextland/blob/main/LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-596573" alt="Apache 2.0"></a>
 </p>
 
-[Download for Apple silicon](https://github.com/chicogong/contextland/releases/download/mac-v0.3.0/ContextLand-Mac-0.3.0-arm64.zip) · [Mac guide](./apps/macos/README.en.md) · [CLI on npm](https://www.npmjs.com/package/contextland) · [简体中文](./README.zh-CN.md)
+[Download for Apple silicon](https://github.com/chicogong/contextland/releases/download/mac-v0.3.0/ContextLand-Mac-0.3.0-arm64.zip) · [Mac guide](./apps/macos/README.en.md) · [Mac screenshot gallery](./docs/screenshots.md) · [CLI on npm](https://www.npmjs.com/package/contextland) · [简体中文](./README.zh-CN.md)
 
 Your footage might live on an external drive, family documents in Google Drive and project decisions in Git. Home brings these sources together across Personal, Family, Work and Learning. Read or preview a cloud file on demand, then choose the conclusion and evidence to put in Markdown. You decide which records belong in Git.
 
