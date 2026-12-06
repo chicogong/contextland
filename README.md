@@ -24,7 +24,7 @@ Build Mac 0.2.1 from source on macOS 14 or later. It also browses local folders,
 
 ### When only the filename appears
 
-Drive lists a folder before downloading any files. Select a photo or a Word, Excel or PowerPoint document and click **下载并预览** (Download and preview). The current version is available offline after a successful download. For a Google Doc, click **读取正文并索引** (Read and index text) to search or quote its words. In a workspace, follow a record to its source manifest or see which records refer to that source. [File relationships, flow and folder layout](./docs/architecture.md) · [Product roadmap](./docs/roadmap.md)
+Drive lists a folder before downloading any files. Select a photo or a Word, Excel or PowerPoint document and click **下载并预览** (Download and preview). The current version is available offline after a successful download. For a Google Doc, click **读取正文并索引** (Read and index text) to search or quote its words. In a workspace, follow a record to its source manifest or see which records refer to that source. [File relationships, flow and folder layout](./docs/architecture.md) · [Product roadmap](./docs/roadmap.md) · [Word preview screenshot](./docs/images/drive-office-preview.png)
 
 ![The downloaded tide-station image is visible in the reader, including the water-level readings. The cloud status indicates that this version is available offline.](./docs/images/drive-image-preview.png)
 

@@ -24,7 +24,7 @@ Mac 客户端 0.2.1 可在 macOS 14 及以上从源码构建，也支持本机�
 
 ### 为什么有时只看见文件名
 
-打开 Drive 文件夹时，应用先列出名称和路径。选中照片或 Word、Excel、PowerPoint 文档，点 **下载并预览** 才取回该文件，成功后离线也能看。Google 文档可以点 **读取正文并索引**，随后能按正文搜索和逐字摘录。在工作区里，既能从记录找到原件清单，也能从清单看到哪些判断引用了它。[文件关系、流转图与目录布局](./docs/architecture.md) · [后续计划](./docs/roadmap.md)
+打开 Drive 文件夹时，应用先列出名称和路径。选中照片或 Word、Excel、PowerPoint 文档，点 **下载并预览** 才取回该文件，成功后离线也能看。Google 文档可以点 **读取正文并索引**，随后能按正文搜索和逐字摘录。在工作区里，既能从记录找到原件清单，也能从清单看到哪些判断引用了它。[文件关系、流转图与目录布局](./docs/architecture.md) · [后续计划](./docs/roadmap.md) · [Word 文档预览截图](./docs/images/drive-office-preview.png)
 
 ![下载后的观测图已显示在阅读区，图中的水位读数可以直接查看，顶部显示此版本可离线预览。](./docs/images/drive-image-preview.png)
 

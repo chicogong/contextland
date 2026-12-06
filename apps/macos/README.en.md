@@ -39,7 +39,7 @@ Press ⌘F to search across sources or within the selected source. Narrow result
 | DOCX, XLSX and PPTX                                | Click **下载并预览** to open the file in the reader with macOS Quick Look. A local file previews on selection. | Name, path and tags. Write a conclusion after viewing. Exact quotation requires indexed text. |
 | Other formats and online-only desktop placeholders | Open the Drive original. For a placeholder, make it available offline in Finder and press ⌘R.                  | Indexed name, path and tags.                                                                  |
 
-Cloud limits per file are 32 MiB for images and Office, 100 MiB for PDF and 4 MiB for text. Browsing the cloud list requests metadata. Downloaded previews reopen offline, and a version change found during refresh requires a fresh download. Use the original for damaged, encrypted or unsupported files.
+Cloud limits per file are 32 MiB for images and Office, 100 MiB for PDF and 4 MiB for text. Browsing the cloud list requests metadata. Downloaded previews reopen offline, and a version change found during refresh requires a fresh download. Use the original for damaged, encrypted or unsupported files. [Word document in the Mac reader](../../docs/images/drive-office-preview.png)
 
 If a file is missing from the list, clear search and folder, type and tag filters. Check the selected source and exclusions, press ⌘R and load more past the first 80 items. Local scans skip hidden paths, symlinks, nested workspaces, original-file storage and excluded directories. Manifests and entities show incoming record references from their own source. [File relationships and flow](../../docs/architecture.md)
 
