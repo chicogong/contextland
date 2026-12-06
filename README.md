@@ -8,7 +8,7 @@ Keep knowledge in Markdown, review it in Git and keep original files in storage 
 
 ## Mac app
 
-Open existing folders, Git working trees and ContextLand workspaces in a native three-column browser. From a source checkout on macOS, build the standalone app with `pnpm mac:build`. [Mac app guide](apps/macos/README.md)
+The native Mac browser connects Google Drive, existing folders, Git working trees and ContextLand workspaces. Choose **连接 Google Drive** in the sidebar to select a desktop sync directory or sign in and choose a cloud folder. Read a document, capture a conclusion and a checked quotation, then save a portable ContextLand Markdown record with its original link and version evidence. Build the standalone app with `pnpm mac:build`. [Mac app guide](apps/macos/README.md)
 
 ## Start a workspace
 

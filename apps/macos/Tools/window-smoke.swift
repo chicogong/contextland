@@ -48,16 +48,23 @@ func test() throws {
   try require(AXIsProcessTrusted(), "此窗口测试需要运行终端具有 macOS 辅助功能权限。")
   let fm = FileManager.default
   let bundle = URL(fileURLWithPath: CommandLine.arguments[1]).standardizedFileURL
-  let tmp = fm.temporaryDirectory.appendingPathComponent("contextland-window-" + UUID().uuidString)
-  try fm.createDirectory(at: tmp, withIntermediateDirectories: true)
+  let tmp = URL(fileURLWithPath: "/private/tmp", isDirectory: true).appendingPathComponent(
+    "ContextLandWindow" + UUID().uuidString.replacingOccurrences(of: "-", with: ""))
+  try fm.createDirectory(
+    at: tmp, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
   defer { try? fm.removeItem(at: tmp) }
   let existing = Set(NSWorkspace.shared.runningApplications.map(\.processIdentifier))
-  try run(
-    "/usr/bin/open",
-    [
-      "-n", "--env", "CONTEXTLAND_MAC_HOME=" + tmp.appendingPathComponent("state").path, "-a",
-      bundle.path,
-    ])
+  let useFixture = ProcessInfo.processInfo.environment["CONTEXTLAND_WINDOW_FIXTURE"] == "1"
+  var launch = ["-n", "--env", "CONTEXTLAND_MAC_HOME=" + tmp.appendingPathComponent("state").path]
+  if useFixture {
+    for key in ["RCLONE_CONFIG", "RCLONE_CA_CERT", "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY"] {
+      guard let v = ProcessInfo.processInfo.environment[key] else {
+        throw Failure(message: "缺少隔离测试环境")
+      }
+      launch += ["--env", key + "=" + v]
+    }
+  }
+  try run("/usr/bin/open", launch + ["-a", bundle.path])
   let app: NSRunningApplication = try wait("启动独立应用实例") {
     NSWorkspace.shared.runningApplications.first {
       !existing.contains($0.processIdentifier)
@@ -67,6 +74,7 @@ func test() throws {
   defer {
     app.terminate()
     for _ in 0..<40 where !app.isTerminated { Thread.sleep(forTimeInterval: 0.05) }
+    if !app.isTerminated { app.forceTerminate() }
   }
   let root = AXUIElementCreateApplication(app.processIdentifier)
   func all() -> [AXUIElement] {
@@ -98,6 +106,13 @@ func test() throws {
       "/usr/sbin/screencapture",
       ["-x", "-o", "-l" + String(number), out.appendingPathComponent(name + ".png").path])
   }
+  _ = try expect("AXButton", "连接 Google Drive")
+  try screenshot("welcome")
+  try press("AXButton", "连接 Google Drive")
+  try press("AXRadioButton", "云端账号")
+  _ = try expect("AXButton", "登录 Google 账号")
+  _ = try expect("AXButton", "使用自有 OAuth 客户端")
+  try press("AXButton", "关闭")
   try press("AXButton", "浏览示例资料")
   _ = try expect("AXStaticText", "6 项")
   _ = try expect("AXStaticText", "rec_north_pier")
@@ -147,6 +162,101 @@ func test() throws {
   try press("AXButton", "保存")
   _ = try expect("AXStaticText", "手动刷新")
   print("PASS · 来源设置写入并显示手动刷新")
+  func testKeys(_ script: String) throws {
+    try require(
+      NSWorkspace.shared.frontmostApplication?.processIdentifier == app.processIdentifier,
+      "测试窗口未获得焦点")
+    try run("/usr/bin/osascript", ["-e", "tell application \"System Events\" to " + script])
+  }
+  func goToFolder(_ directory: URL) throws {
+    try testKeys("keystroke \"g\" using {command down, shift down}")
+    let field = try expect("AXTextField", "PathTextField")
+    try require(
+      AXUIElementSetAttributeValue(field, "AXValue" as CFString, directory.path as CFString)
+        == .success, "无法设置虚构测试路径")
+    try testKeys("key code 124")
+    try testKeys("keystroke \"/\"")
+    Thread.sleep(forTimeInterval: 0.4)
+    try testKeys("key code 36")
+    let _: Bool = try wait("前往文件夹面板关闭") { find("AXSheet", "GoToWindow") == nil ? true : nil }
+    Thread.sleep(forTimeInterval: 0.35)
+    let ok = try expect("AXButton", "OKButton")
+    try require(AXUIElementPerformAction(ok, "AXPress" as CFString) == .success, "无法提交虚构测试目录")
+  }
+  func openPanel(_ button: String, dir: URL) throws {
+    let e = try expect("AXButton", button)
+    DispatchQueue.global().async { _ = AXUIElementPerformAction(e, "AXPress" as CFString) }
+    Thread.sleep(forTimeInterval: 0.85)
+    try goToFolder(dir)
+  }
+  func typeText(_ field: AXUIElement, _ text: String) throws {
+    try require(
+      AXUIElementSetAttributeValue(field, "AXFocused" as CFString, kCFBooleanTrue) == .success,
+      "无法聚焦摘记编辑器")
+    try require(
+      NSWorkspace.shared.frontmostApplication?.processIdentifier == app.processIdentifier,
+      "测试窗口未获得焦点")
+    let chars = Array(text.utf16)
+    for down in [true, false] {
+      guard let event = CGEvent(keyboardEventSource: nil, virtualKey: 0, keyDown: down) else {
+        throw Failure(message: "无法生成测试输入")
+      }
+      event.keyboardSetUnicodeString(stringLength: chars.count, unicodeString: chars)
+      event.post(tap: .cghidEventTap)
+    }
+  }
+  let drive = tmp.appendingPathComponent("TidalDrive")
+  let output = tmp.appendingPathComponent("Notes")
+  try fm.createDirectory(at: drive, withIntermediateDirectories: true)
+  try fm.createDirectory(at: output, withIntermediateDirectories: true)
+  let original = drive.appendingPathComponent("现场交接.md")
+  let quote = "观测员应在交班前核对两次读数。"
+  try ("# 北堤观测交接\n\n" + quote + "\n").write(to: original, atomically: true, encoding: .utf8)
+  try run("/usr/bin/xattr", ["-w", "user.drive.id", "FictionalTideStation", original.path])
+  try press("AXButton", "连接 Google Drive")
+  try press("AXRadioButton", "桌面同步目录")
+  try openPanel("选择其他同步目录", dir: drive)
+  _ = try expect("AXStaticText", "Google Drive 桌面目录")
+  _ = try expect("AXButton", "打开云端原件")
+  try screenshot("drive-reader")
+  try press("AXButton", "整理为上下文")
+  let conclusion = try expect("AXTextArea", "你的结论")
+  try typeText(conclusion, "北堤使用同一套复核规则。")
+  Thread.sleep(forTimeInterval: 0.25)
+  try typeText(try expect("AXTextArea", "原文摘录"), quote)
+  Thread.sleep(forTimeInterval: 0.25)
+  try press("AXButton", "预览上下文")
+  _ = try expect("AXStaticText", "FictionalTideStation")
+  try screenshot("context")
+  try openPanel("保存 Markdown", dir: output)
+  let note: URL = try wait("Markdown 实际落盘") {
+    (try? fm.contentsOfDirectory(at: output, includingPropertiesForKeys: nil))?.first(where: {
+      $0.pathExtension == "md"
+    })
+  }
+  let saved = try String(contentsOf: note, encoding: .utf8)
+  try require(
+    saved.contains("北堤使用同一套复核规则。") && saved.contains("> " + quote)
+      && saved.contains("https://drive.google.com/open?id=FictionalTideStation"), "导出文件缺少判断、引文或原件链接"
+  )
+  print("PASS · 空库与侧栏 Drive 入口、云端登录选项、原生目录选择、Drive 原件链接、编辑与保存可追溯 Markdown")
+  if useFixture {
+    try press("AXButton", "连接 Google Drive")
+    try press("AXRadioButton", "云端账号")
+    try press("AXButton", "TidalFixture")
+    try press("AXButton", "虚构北堤")
+    _ = try expect("AXStaticText", "当前文件夹没有子目录")
+    try screenshot("drive-connect")
+    try press("AXButton", "连接此文件夹")
+    _ = try expect("AXStaticText", "Google Drive 云端")
+    _ = try expect("AXStaticText", "交接约定")
+    try press("AXButton", "读取正文并索引")
+    _ = try expect("AXStaticText", "已缓存此版本的正文")
+    _ = try expect("AXStaticText", "值班人须二次核对")
+    try screenshot("cloud-reader")
+    print("PASS · 真实窗口选择虚构云端账号、浏览目录、连接、按需读取 Google 文档并显示正文")
+  }
+
 }
 do { try test() } catch {
   FileHandle.standardError.write(Data((error.localizedDescription + "\n").utf8))

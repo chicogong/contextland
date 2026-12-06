@@ -52,6 +52,7 @@ async function main() {
         send({ jsonrpc: "2.0", id, error: { code: -32600, message: String(error) } });
       }
     }
+    service.stopLogin();
     await Promise.allSettled(pending);
     await service.close();
   } finally {

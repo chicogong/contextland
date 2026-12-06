@@ -26,7 +26,10 @@ import SwiftUI
   @Published var tagsDocument: Detail?
   @Published var removal: LibrarySource?
   @Published var focusRequest = 0
-  private let bridge = Bridge()
+  @Published var showDrive = false
+  @Published var noteTarget: TagTarget?
+  @Published var readingCloud: Int?
+  let bridge = Bridge()
   private var generation = 0, detailGeneration = 0, snapshotGeneration = 0
   private var searchTask: Task<Void, Never>?, changeTask: Task<Void, Never>?
   private var started = false
@@ -199,11 +202,11 @@ import SwiftUI
     guard let root = Bundle.main.resourceURL else { return }
     await add(root.appendingPathComponent("Demo"), name: "潮汐观测站（示例）")
   }
-  func add(_ url: URL, name: String? = nil) async {
+  func add(_ url: URL, name: String? = nil, driveDesktop: Bool = false) async {
     guard !loadingSource else { return }
     loadingSource = true
     defer { loadingSource = false }
-    var params: [String: Any] = ["path": url.path]
+    var params: [String: Any] = ["path": url.path, "driveDesktop": driveDesktop]
     params["name"] = name
     do {
       let id: String = try await bridge.call("add", params)
@@ -265,9 +268,32 @@ import SwiftUI
       NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)])
     } catch { self.error = "无法定位文件。" + error.localizedDescription }
   }
+  func readCloud(_ d: Detail) async {
+    guard readingCloud == nil else { return }
+    readingCloud = d.item.id
+    defer { readingCloud = nil }
+    do {
+      let _: Bool = try await bridge.call("drive-read", ["id": d.item.id])
+      await reload()
+      notice = "正文已加入本机搜索"
+    } catch { self.error = error.localizedDescription }
+  }
+  func originalURL(_ d: Detail) -> URL? {
+    guard let text = d.meta.webURL, let u = URLComponents(string: text), u.scheme == "https",
+      u.user == nil, u.password == nil, u.port == nil,
+      ["drive.google.com", "docs.google.com", "sheets.google.com", "slides.google.com"].contains(
+        u.host?.lowercased() ?? "")
+    else { return nil }
+    return u.url
+  }
+  func openOriginal(_ url: URL) {
+    if !NSWorkspace.shared.open(url) { error = "无法打开云端原件，请检查默认浏览器。" }
+  }
   func copyReference(_ d: Detail) {
     let name = sources.first(where: { $0.id == d.item.sid })?.name ?? ""
-    let ref = [name, d.item.rel, d.meta.key].compactMap { $0 }.joined(separator: " · ")
+    let ref = [
+      name, d.item.rel, d.meta.key, originalURL(d)?.absoluteString, d.meta.driveID, d.meta.revision,
+    ].compactMap { $0 }.joined(separator: " · ")
     NSPasteboard.general.clearContents()
     NSPasteboard.general.setString(ref, forType: .string)
     notice = "已复制资料引用"

@@ -5,6 +5,7 @@ import { promisify } from "node:util";
 import { parseEntry } from "../../../packages/core/src/catalog.js";
 import { info, readText } from "../../../packages/core/src/files.js";
 import { markdown } from "../../../packages/core/src/model.js";
+import { pointer } from "./drive-types.js";
 import type { LibrarySource } from "./preferences.js";
 
 const run = promisify(execFile);
@@ -33,12 +34,24 @@ export async function* walk(source: LibrarySource, dir = ""): AsyncGenerator<str
     else if (
       entry.isFile() &&
       (extensions.has(extname(rel).toLowerCase()) ||
+        (source.provider === "drive-desktop" && rel !== "contextland.yaml") ||
         (source.kind === "contextland" && /^(sources|entities)\/.+\.ya?ml$/.test(rel)))
     )
       yield rel;
   }
 }
 export interface Metadata {
+  driveID?: string;
+  webURL?: string;
+  drivePath?: string;
+  revision?: string;
+  parent?: string;
+  resourceKey?: string;
+  mime?: string;
+  contentLoaded?: boolean;
+  contentHash?: string;
+  cacheFile?: string;
+  onlineOnly?: boolean;
   key?: string;
   level?: string;
   recordType?: string;
@@ -73,6 +86,24 @@ export async function inspect(
   };
   try {
     const file = await checkedPath(source.root, rel);
+    if (source.provider === "drive-desktop" && [".gdoc", ".gsheet", ".gslides"].includes(ext)) {
+      content.kind = ext.slice(1);
+      content.meta = pointer(bytes <= 65536 ? await readText(file) : "");
+      content.warning = "桌面版保留此云文档的入口。可打开云端原文，或通过云端连接读取正文。";
+      return content;
+    }
+    if (
+      source.provider === "drive-desktop" &&
+      !extensions.has(ext) &&
+      !(source.kind === "contextland" && /^(sources|entities)\/.+\.ya?ml$/i.test(rel))
+    ) {
+      return {
+        ...content,
+        title: basename(rel),
+        kind: "drivefile",
+        warning: "已索引文件名和路径，可在 Finder 或云端查看原件。",
+      };
+    }
     if (ext === ".pdf") {
       if (bytes > 100 * 1024 * 1024) {
         content.warning = "PDF 超过 100 MiB，仅索引文件名。";

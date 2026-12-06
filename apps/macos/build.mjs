@@ -26,6 +26,12 @@ if (process.platform !== "darwin") throw Error("Build on macOS with the Swift co
 const node = await realpath(process.execPath);
 const license = process.env.CONTEXTLAND_NODE_LICENSE || resolve(dirname(node), "../LICENSE");
 await access(license, constants.R_OK);
+const rclonePath =
+  process.env.CONTEXTLAND_RCLONE ||
+  execFileSync("/usr/bin/which", ["rclone"], { encoding: "utf8" }).trim();
+const rclone = await realpath(rclonePath);
+if (!execFileSync(rclone, ["version"], { encoding: "utf8" }).startsWith("rclone v1.75.2\n"))
+  throw Error("Use rclone v1.75.2 for this build.");
 const arch = process.arch === "x64" ? "x86_64" : process.arch;
 const appName = "ContextLand.app";
 await mkdir(target, { recursive: true });
@@ -93,7 +99,10 @@ try {
   await bundle.write({ file: join(res, "browser.cjs"), format: "cjs" });
   await bundle.close();
   await cp(node, join(helpers, "node"));
+  await cp(rclone, join(helpers, "rclone"));
+  compiler([join(here, "Tools", "DriveHost.swift")], join(helpers, "contextland-drive-key"));
   await notices();
+  await cp(join(here, "Tools/licenses/Rclone.txt"), join(res, "Licenses/Rclone.txt"));
   compiler([join(here, "Tools", "PDFText.swift")], join(helpers, "pdf-text"));
   compiler([join(here, "Tools", "Artwork.swift")], join(stage, "artwork"));
   const demo = join(res, "Demo");
@@ -146,7 +155,13 @@ try {
     "-module-name",
     "ContextLand",
   ]);
-  for (const file of [join(helpers, "node"), join(helpers, "pdf-text"), app])
+  for (const file of [
+    join(helpers, "node"),
+    join(helpers, "rclone"),
+    join(helpers, "contextland-drive-key"),
+    join(helpers, "pdf-text"),
+    app,
+  ])
     run("codesign", ["--force", "--sign", "-", "--timestamp=none", file]);
   run("codesign", ["--verify", "--deep", "--strict", app]);
   await rename(app, join(target, basename(app)));

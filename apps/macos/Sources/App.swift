@@ -23,7 +23,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     .defaultSize(width: 1160, height: 735)
     .commands {
       CommandGroup(replacing: .newItem) {
-        Button("添加资料来源…") { model.pickFolder() }.keyboardShortcut("o")
+        Button("连接 Google Drive…") { model.showDrive = true }
+        Button("添加文件夹…") { model.pickFolder() }.keyboardShortcut("o")
       }
       CommandMenu("资料库") {
         Button("搜索资料") { model.focusRequest += 1 }.keyboardShortcut("f")
@@ -93,8 +94,9 @@ struct RootView: View {
         if model.sources.contains(where: { $0.busy }) || model.loadingSource {
           ProgressView().controlSize(.small).help("正在索引资料")
         }
-        Button {
-          model.pickFolder()
+        Menu {
+          Button("连接 Google Drive…") { model.showDrive = true }
+          Button("添加文件夹…") { model.pickFolder() }
         } label: {
           Label("添加来源", systemImage: "folder.badge.plus")
         }
@@ -115,6 +117,8 @@ struct RootView: View {
         }
       }
     }
+    .sheet(isPresented: $model.showDrive) { GoogleDriveSheet(model: model) }
+    .sheet(item: $model.noteTarget) { item in ContextNoteSheet(model: model, detail: item.detail) }
     .sheet(item: $model.settingsSource) { s in SettingsSheet(model: model, source: s) }
     .sheet(
       item: Binding(
@@ -160,12 +164,21 @@ struct Sidebar: View {
       HStack {
         Text("资料来源").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
         Spacer()
-        Button {
-          model.pickFolder()
+        Menu {
+          Button("连接 Google Drive…") { model.showDrive = true }
+          Button("添加文件夹…") { model.pickFolder() }
         } label: {
           Image(systemName: "plus")
-        }.buttonStyle(.borderless).accessibilityLabel("添加资料来源")
+        }.menuStyle(.borderlessButton).fixedSize().accessibilityLabel("添加资料来源")
       }.padding(.horizontal, 18).padding(.top, 26).padding(.bottom, 8)
+      Button {
+        model.showDrive = true
+      } label: {
+        Label("连接 Google Drive", systemImage: "icloud").frame(
+          maxWidth: .infinity, alignment: .leading
+        ).padding(.horizontal, 9).padding(.vertical, 7).contentShape(Rectangle())
+      }.buttonStyle(.plain).foregroundStyle(Color.land).padding(.horizontal, 8).padding(.bottom, 5)
+        .disabled(model.connecting || model.disconnected)
       ScrollView {
         VStack(spacing: 3) {
           ForEach(model.sources) { s in
@@ -213,10 +226,12 @@ struct Welcome: View {
     VStack(alignment: .leading, spacing: 16) {
       BrandMark(size: 68).padding(.bottom, 8)
       Text("连接第一个资料来源").font(.system(size: 30, weight: .semibold))
-      Text("选择已有的文件夹或 Git 工作树，在本机浏览、搜索和核对原文。")
+      Text("从 Google Drive 或本机找到原文，记下你的判断，保存为带出处的上下文。")
         .font(.body).foregroundStyle(.secondary).lineSpacing(4)
       HStack(spacing: 12) {
-        Button("添加文件夹…") { model.pickFolder() }.buttonStyle(.borderedProminent).controlSize(.large)
+        Button("连接 Google Drive") { model.showDrive = true }.buttonStyle(.borderedProminent)
+          .controlSize(.large)
+        Button("添加文件夹…") { model.pickFolder() }.controlSize(.large)
         Button("浏览示例资料") { Task { await model.sample() } }.controlSize(.large)
       }.padding(.top, 7).disabled(model.loadingSource)
       if model.loadingSource { ProgressView("正在索引来源").controlSize(.small) }

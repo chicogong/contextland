@@ -23,13 +23,36 @@ struct Reader: View {
           } label: {
             Image(systemName: "doc.on.doc")
           }.help("复制资料引用").accessibilityLabel("复制资料引用")
-          Button {
-            Task { await model.reveal(d.item.id) }
-          } label: {
-            Image(systemName: "folder")
-          }.help("在 Finder 中显示文件").accessibilityLabel("在 Finder 中显示文件")
+          Button("整理为上下文") { model.noteTarget = TagTarget(detail: d) }
+          if !isCloud(d) {
+            Button {
+              Task { await model.reveal(d.item.id) }
+            } label: {
+              Image(systemName: "folder")
+            }.help("在 Finder 中显示文件").accessibilityLabel("在 Finder 中显示文件")
+          }
         }.buttonStyle(.borderless).padding(.horizontal, 22).padding(.vertical, 13)
         Divider()
+        if isCloud(d) || model.originalURL(d) != nil {
+          VStack(alignment: .leading, spacing: 8) {
+            HStack {
+              if let url = model.originalURL(d) { Button("打开云端原件") { model.openOriginal(url) } }
+              if isCloud(d)
+                && ["gdoc", "gsheet", "gslides", "pdf", "markdown", "text"].contains(d.item.kind)
+              {
+                Button(d.meta.contentLoaded == true ? "重新读取正文" : "读取正文并索引") {
+                  Task { await model.readCloud(d) }
+                }.disabled(model.readingCloud != nil)
+              }
+              if model.readingCloud == d.item.id { ProgressView().controlSize(.small) }
+            }
+            if isCloud(d) {
+              Text(d.meta.contentLoaded == true ? "已缓存此版本的正文，可离线检索" : "已索引标题与路径").font(.caption)
+                .foregroundStyle(.secondary)
+            }
+          }.padding(.horizontal, 22).padding(.vertical, 10)
+          Divider()
+        }
         if d.item.kind == "pdf", let file = d.file {
           VStack(alignment: .leading, spacing: 6) {
             Text(d.item.title).font(.title2.weight(.semibold))
@@ -51,7 +74,7 @@ struct Reader: View {
                 Label(d.item.warning, systemImage: "info.circle").font(.callout).foregroundStyle(
                   .secondary)
               }
-              if d.item.kind == "pdf" {
+              if d.item.kind == "pdf" && !d.body.isEmpty {
                 Label("原件离线 · 已缓存的文本", systemImage: "externaldrive.badge.exclamationmark").font(
                   .caption)
               }
@@ -62,7 +85,7 @@ struct Reader: View {
                 Text(String(d.body.prefix(90000))).font(.body).lineSpacing(5).textSelection(
                   .enabled)
               }
-              if d.body.count > 90000 {
+              if d.body.count > 90000 && !isCloud(d) {
                 Button("在 Finder 中查看完整文件") { Task { await model.reveal(d.item.id) } }
               }
               if d.meta.key != nil { metadata(d) }
@@ -99,6 +122,9 @@ struct Reader: View {
         .background(Color.paper)
     }
   }
+  private func isCloud(_ d: Detail) -> Bool {
+    model.sources.first(where: { $0.id == d.item.sid })?.isCloud == true
+  }
   private func fileLine(_ d: Detail) -> some View {
     VStack(alignment: .leading, spacing: 5) {
       HStack(spacing: 5) {
@@ -107,9 +133,14 @@ struct Reader: View {
         Text("›")
         Text(d.item.rel).lineLimit(1).truncationMode(.middle)
       }
+      let date = d.item.modified > 0 ? dateString(d.item.modified, time: true) : "修改时间未知"
       Text(
-        dateString(d.item.modified, time: true) + "  ·  "
-          + ByteCountFormatter.string(fromByteCount: Int64(d.item.bytes), countStyle: .file))
+        date
+          + (isCloud(d) && d.item.bytes == 0
+            ? ""
+            : "  ·  "
+              + ByteCountFormatter.string(fromByteCount: Int64(d.item.bytes), countStyle: .file)))
+      if let id = d.meta.driveID { Text("Drive ID  " + id).lineLimit(1).truncationMode(.middle) }
     }.font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
   }
   private func metadata(_ d: Detail) -> some View {

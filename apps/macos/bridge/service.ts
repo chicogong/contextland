@@ -1,10 +1,16 @@
 import { type FSWatcher, watch } from "node:fs";
+import { rm } from "node:fs/promises";
+import { dirname, join } from "node:path";
 import { z } from "zod";
 import { parseEntry } from "../../../packages/core/src/catalog.js";
-import { inside, readText } from "../../../packages/core/src/files.js";
+import { info, inside, readText } from "../../../packages/core/src/files.js";
 import { keyFor, mounted } from "../../../packages/core/src/storage.js";
 import { openSpace } from "../../../packages/core/src/workspace.js";
+import { noteArgs, renderNote } from "./context-note.js";
 import { forget, openIndex, retag, scan } from "./database.js";
+import { type DriveAccess, DriveClient } from "./drive-client.js";
+import { cacheCloudFile, previewDir, previewPath, scanCloud } from "./drive-index.js";
+import { accountSchema, cloudSchema, desktopMounts, driveId } from "./drive-types.js";
 import { cleanTags, Preferences } from "./preferences.js";
 import { changes, detail, facets, list, requireRow, searchOptions } from "./queries.js";
 import { checkedPath, ignored } from "./scanner.js";
@@ -21,17 +27,24 @@ export class BrowserService {
   private busy = new Set<string>();
   private scheduled = new Set<string>();
   private started = false;
+  private cloudAttempt = new Map<string, number>();
   private closed = false;
   private index: ReturnType<typeof openIndex>;
   private constructor(
     private prefs: Preferences,
     private pdfTool: string,
     private notify: () => void,
+    private drive: DriveAccess,
   ) {
     this.index = openIndex(prefs.home);
   }
-  static async open(home: string, pdfTool: string, notify = () => {}) {
-    const result = new BrowserService(await Preferences.open(home), pdfTool, notify);
+  static async open(
+    home: string,
+    pdfTool: string,
+    notify = () => {},
+    drive: DriveAccess = new DriveClient(home, join(dirname(pdfTool), "rclone")),
+  ) {
+    const result = new BrowserService(await Preferences.open(home), pdfTool, notify, drive);
     result.reconcilePreferences();
     return result;
   }
@@ -88,6 +101,7 @@ export class BrowserService {
         id: s.id,
         name: s.name,
         kind: s.kind,
+        provider: s.provider,
         root: s.root,
         auto: s.auto,
         excludes: s.excludes,
@@ -134,7 +148,7 @@ export class BrowserService {
   private watchSource(id: string) {
     if (!this.started || this.closed || this.watchers.has(id)) return;
     const source = this.prefs.get(id);
-    if (!source.auto) return;
+    if (!source.auto || source.cloud) return;
     try {
       const watcher = watch(source.root, { recursive: true }, (event, rel) => {
         const current = this.prefs.library.sources.find((s) => s.id === id);
@@ -157,7 +171,10 @@ export class BrowserService {
     this.busy.add(id);
     this.notify();
     try {
-      const stats = await scan(this.index.db, s, this.pdfTool, touched);
+      if (s.cloud) this.cloudAttempt.set(id, Date.now());
+      const stats = s.cloud
+        ? await scanCloud(this.index.db, s, this.drive, this.prefs.home)
+        : await scan(this.index.db, s, this.pdfTool, touched);
       if (stats.error) this.unwatch(id);
       return stats;
     } finally {
@@ -168,6 +185,78 @@ export class BrowserService {
   async call(method: string, params: unknown = {}): Promise<unknown> {
     const db = this.index.reader;
     switch (method) {
+      case "drive-mounts":
+        return desktopMounts();
+      case "drive-accounts":
+        return this.drive.accounts();
+      case "drive-login":
+        return this.drive.signIn(
+          z.object({ clientFile: z.string().optional() }).parse(params).clientFile,
+        );
+      case "drive-auth-url":
+        return this.drive.loginURL ?? "";
+      case "drive-cancel":
+        this.drive.cancel();
+        return true;
+      case "drive-forget":
+        return this.write(async () => {
+          const account = accountSchema.parse(params);
+          if (
+            this.prefs.library.sources.some(
+              (s) =>
+                s.cloud?.account.name === account.name &&
+                s.cloud?.account.managed === account.managed,
+            )
+          )
+            throw new Error("先断开使用此账号的资料来源，再移除本机登录。");
+          await this.drive.forget(account);
+          return true;
+        });
+      case "drive-root":
+        return this.drive.root(accountSchema.parse(params));
+      case "drive-folders": {
+        const { account, parent } = z
+          .object({ account: accountSchema, parent: driveId })
+          .parse(params);
+        return (await this.drive.folders(account, parent))
+          .map((f) => ({ id: f.id, name: f.name, resourceKey: f.resourceKey }))
+          .sort((a, b) => a.name.localeCompare(b.name));
+      }
+      case "drive-add":
+        return this.write(async () => {
+          const { cloud, name } = z
+            .object({ cloud: cloudSchema, name: z.string().min(1).max(120) })
+            .parse(params);
+          const existing = new Set(this.prefs.library.sources.map((s) => s.id));
+          const s = await this.prefs.addCloud(cloud, name);
+          const stats = await this.refresh(s.id);
+          if (stats.error && !existing.has(s.id)) {
+            await this.prefs.save(this.prefs.library.sources.filter((a) => a.id !== s.id));
+            forget(this.index.db, s.id);
+            this.notify();
+            throw new Error(stats.error);
+          }
+          return s.id;
+        });
+      case "drive-read":
+        return this.write(async () => {
+          const { id } = docArg.parse(params);
+          const s = this.prefs.get(String(requireRow(db, id).sid));
+          const result = await cacheCloudFile(
+            this.index.db,
+            s,
+            id,
+            this.drive,
+            this.prefs.home,
+            this.pdfTool,
+          );
+          this.notify();
+          return result;
+        });
+      case "context-note": {
+        const args = noteArgs.parse(params);
+        return renderNote(db, this.prefs.get(args.sourceID), args);
+      }
       case "library":
         return this.state();
       case "start": {
@@ -180,7 +269,13 @@ export class BrowserService {
             }
           this.retry = setInterval(() => {
             for (const s of this.prefs.library.sources)
-              if (s.auto && !this.watchers.has(s.id)) this.schedule(s.id);
+              if (
+                s.auto &&
+                !this.watchers.has(s.id) &&
+                (!s.cloud || Date.now() - (this.cloudAttempt.get(s.id) ?? 0) >= 300000) &&
+                !this.busy.has(s.id)
+              )
+                this.schedule(s.id);
           }, 30000);
         }
         return true;
@@ -197,14 +292,22 @@ export class BrowserService {
         const r = requireRow(db, id);
         const s = this.prefs.get(String(r.sid));
         let file: string | null = null;
-        if (r.kind === "pdf") {
+        if (s.cloud && result.meta.cacheFile) {
+          const cached = previewPath(this.prefs.home, s.id, result.meta.cacheFile);
+          if ((await info(cached))?.isFile()) file = cached;
+        } else if (r.kind === "pdf" && !s.cloud && !result.meta.onlineOnly) {
           try {
             file = await checkedPath(s.root, String(r.rel));
           } catch {
             /* Keep cached PDF text available offline. */
           }
         }
-        return { ...result, local: s.labels[String(r.rel)] || [], file };
+        return {
+          ...result,
+          stamp: String(db.prepare("SELECT stamp FROM docs WHERE id=?").get(id)?.stamp ?? ""),
+          local: s.labels[String(r.rel)] || [],
+          file,
+        };
       }
       case "locate": {
         const { id, original } = docArg
@@ -212,6 +315,7 @@ export class BrowserService {
           .parse(params);
         const r = requireRow(db, id);
         const s = this.prefs.get(String(r.sid));
+        if (s.cloud) throw new Error("请通过云端链接打开此原件。");
         const file = await checkedPath(s.root, String(r.rel));
         if (!original) return file;
         const entry = parseEntry(String(r.rel), await readText(file));
@@ -231,10 +335,14 @@ export class BrowserService {
       }
       case "add":
         return this.write(async () => {
-          const { path, name } = z
-            .object({ path: z.string(), name: z.string().optional() })
+          const { path, name, driveDesktop } = z
+            .object({
+              path: z.string(),
+              name: z.string().optional(),
+              driveDesktop: z.boolean().default(false),
+            })
             .parse(params);
-          const s = await this.prefs.add(path, name);
+          const s = await this.prefs.add(path, name, driveDesktop);
           await this.refresh(s.id);
           return s.id;
         });
@@ -270,6 +378,8 @@ export class BrowserService {
           this.unwatch(sid);
           await this.prefs.save(this.prefs.library.sources.filter((s) => s.id !== sid));
           forget(this.index.db, sid);
+          this.cloudAttempt.delete(sid);
+          await rm(previewDir(this.prefs.home, sid), { force: true, recursive: true });
           this.notify();
           return true;
         });
@@ -277,7 +387,11 @@ export class BrowserService {
         throw new Error("未知的浏览器操作。");
     }
   }
+  stopLogin() {
+    this.drive.cancel();
+  }
   async close() {
+    this.stopLogin();
     this.closed = true;
     clearInterval(this.retry);
     for (const id of new Set([...this.watchers.keys(), ...this.timers.keys()])) this.unwatch(id);

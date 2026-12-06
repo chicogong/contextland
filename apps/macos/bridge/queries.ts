@@ -14,7 +14,11 @@ export const searchOptions = z.object({
   limit: z.number().int().min(1).max(200).default(80),
 });
 type Options = z.infer<typeof searchOptions>;
-const columns = "d.id,d.sid,d.rel,d.title,d.kind,d.summary,d.modified,d.bytes,d.tags,d.warning";
+const visiblePath = "COALESCE(json_extract(d.meta,'$.drivePath'),d.rel)";
+const columns =
+  "d.id,d.sid," +
+  visiblePath +
+  " AS rel,d.title,d.kind,d.summary,d.modified,d.bytes,d.tags,d.warning";
 function row(item: Record<string, unknown>) {
   return { ...item, tags: JSON.parse(String(item.tags)) as string[] };
 }
@@ -28,7 +32,7 @@ export function list(db: DatabaseSync, o: Options) {
   if (o.sid) add("d.sid=?", o.sid);
   if (o.kind) add("d.kind=?", o.kind);
   if (o.tag) add("EXISTS(SELECT 1 FROM json_each(d.tags) WHERE value=?)", o.tag);
-  if (o.folder) add("substr(d.rel,1,length(?)+1)=?||'/'", o.folder, o.folder);
+  if (o.folder) add(`substr(${visiblePath},1,length(?)+1)=?||'/'`, o.folder, o.folder);
   const term = normalize(o.query.trim());
   if ([...term].length >= 3)
     add(
@@ -57,7 +61,9 @@ export function facets(db: DatabaseSync, sid?: string) {
     .map((r) => String(r.tag));
   // SQLite has no reverse() function. Get directory components from source-relative paths.
   const folders = new Set<string>();
-  for (const r of db.prepare(`SELECT rel FROM docs${where}`).iterate(...params)) {
+  for (const r of db
+    .prepare(`SELECT ${visiblePath} AS rel FROM docs d${where}`)
+    .iterate(...params)) {
     const parts = String(r.rel).split("/");
     parts.pop();
     let prefix = "";
@@ -113,7 +119,7 @@ export function changes(db: DatabaseSync, sid?: string) {
   const where = sid ? " WHERE c.sid=?" : "";
   return db
     .prepare(
-      "SELECT c.*,d.id AS doc FROM changes c LEFT JOIN docs d ON d.sid=c.sid AND d.rel=c.rel" +
+      "SELECT c.id,c.sid,c.rel,c.action,c.time,d.id AS doc FROM changes c LEFT JOIN docs d ON d.sid=c.sid AND d.rel=COALESCE(c.doc_key,c.rel)" +
         where +
         " ORDER BY c.time DESC,c.id DESC LIMIT 200",
     )

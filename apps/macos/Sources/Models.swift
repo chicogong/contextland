@@ -3,6 +3,8 @@ import SwiftUI
 
 struct LibrarySource: Decodable, Identifiable, Equatable {
   let id, name, kind, root: String
+  let provider: String?
+  var isCloud: Bool { provider == "drive-cloud" }
   let auto: Bool
   let excludes: [String]
   let count: Int
@@ -10,6 +12,8 @@ struct LibrarySource: Decodable, Identifiable, Equatable {
   let error: String
   let busy: Bool
   var typeName: String {
+    if isCloud { return "Google Drive 云端" }
+    if provider == "drive-desktop" { return "Google Drive 桌面目录" }
     switch kind {
     case "git": return "Git 工作树"
     case "contextland": return "ContextLand 工作区"
@@ -17,6 +21,7 @@ struct LibrarySource: Decodable, Identifiable, Equatable {
     }
   }
   var symbol: String {
+    if provider != nil { return "externaldrive.badge.icloud" }
     switch kind {
     case "git": return "point.3.connected.trianglepath.dotted"
     case "contextland": return "square.3.layers.3d"
@@ -48,6 +53,8 @@ struct Facets: Decodable {
 }
 struct Meta: Decodable {
   let key, level, recordType, status, objectKey, digest: String?
+  let driveID, webURL, drivePath, revision, contentHash: String?
+  let contentLoaded, onlineOnly: Bool?
 }
 struct RelatedItem: Decodable {
   let key, title: String
@@ -55,7 +62,7 @@ struct RelatedItem: Decodable {
 }
 struct Detail: Decodable {
   let item: DocumentRow
-  let body: String
+  let body, stamp: String
   let intrinsic, local: [String]
   let meta: Meta
   let links: [RelatedItem]
@@ -94,12 +101,14 @@ enum SectionMode: String, CaseIterable {
 func kindName(_ kind: String) -> String {
   [
     "markdown": "Markdown", "pdf": "PDF", "text": "纯文本", "record": "上下文记录", "manifest": "原件清单",
-    "entity": "实体",
+    "entity": "实体", "gdoc": "Google 文档", "gsheet": "Google 表格", "gslides": "Google 幻灯片",
+    "drivefile": "云端文件",
   ][kind] ?? kind
 }
 func fileSymbol(_ kind: String) -> String {
   [
     "markdown": "doc.text", "pdf": "doc.richtext", "text": "doc.plaintext",
+    "gdoc": "doc.text", "gsheet": "tablecells", "gslides": "play.rectangle", "drivefile": "doc",
     "record": "text.book.closed", "manifest": "link", "entity": "square.stack.3d.up",
   ][kind] ?? "doc"
 }

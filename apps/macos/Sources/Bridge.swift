@@ -37,6 +37,12 @@ private struct RPCReply<T: Decodable>: Decodable {
       "PATH": "/usr/bin:/bin:/usr/sbin:/sbin", "HOME": NSHomeDirectory(), "LANG": "en_US.UTF-8",
       "TMPDIR": NSTemporaryDirectory(),
     ]
+    for key in [
+      "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "http_proxy", "https_proxy", "no_proxy",
+      "RCLONE_CONFIG", "RCLONE_CA_CERT", "XDG_CONFIG_HOME",
+    ] {
+      if let value = ProcessInfo.processInfo.environment[key] { proc.environment?[key] = value }
+    }
     let stdin = Pipe()
     let stdout = Pipe()
     let stderr = Pipe()

@@ -1,10 +1,10 @@
 # ContextLand for Mac
 
-在本机打开已有文件夹、Git 工作树或 ContextLand 工作区。通过三栏窗口检索资料、阅读正文、核对来源和原件。首版面向路线图中的「可用的上下文浏览器」。
+从 Google Drive、本机文件夹、Git 工作树或 ContextLand 工作区找到资料，核对原文，将判断整理为下一次工作可以直接使用的上下文记录。
 
 ## 开始使用
 
-1. 打开 ContextLand.app。用「添加文件夹」选择一个资料目录，或用「浏览示例资料」打开随包的虚构潮汐观测站。
+1. 打开 ContextLand.app。左栏和首次启动页都有「连接 Google Drive」。本机目录、Git 工作树可用「添加文件夹」。随包的虚构潮汐观测站可用「浏览示例资料」打开。
 2. 左栏选择来源。「全部资料」支持跨来源检索。按 ⌘F 搜索正文、路径、标题或标签，用目录、类型和标签缩小结果。
 3. 选择资料后在右栏阅读 Markdown 或 PDF。「关联资料」按当前来源内的 Core ID 解析。原件清单的「校验并定位原件」会验证 SHA-256 和大小，再在 Finder 中选中原件。
 4. 通过「编辑本机标签」整理资料。原文的 YAML 标签和本机标签都可用于筛选。
@@ -12,9 +12,20 @@
 
 资料来源采用只读引用。应用的配置及自定义标签写入 `~/Library/Application Support/ContextLand/Browser/library.json`。索引在同目录的 `index.sqlite`；搜索缓存含可读正文，受当前 macOS 用户文件权限保护。重建索引可重新取得在线原件的内容。要保留本机观察到的变更历史，备份应用退出后的整个 Browser 目录。断开来源会移除该来源的本机标签及索引。示例资料的来源路径位于应用包内，建议将应用移到最终位置后再打开示例。
 
+## 连接 Google Drive
+
+- **桌面同步目录**。选择已检测到的 Drive 账号，再选一个项目文件夹。使用自定义镜像位置时选「选择其他同步目录」。本机可读的文本与 PDF 进入索引，其他文件保留标题与路径。仅在线的占位文件不会因扫描而下载。Google 桌面文档带有可验证的链接或文件 ID 时，阅读器显示「打开云端原件」。普通镜像缺少云端标识时，仍可在 Finder 定位。
+- **云端账号**。选择现有的 rclone Google Drive 连接，或点击「登录 Google 账号」。可用自己的 Google 桌面 OAuth 客户端 JSON。新登录在系统浏览器中申请 Drive 只读权限，用户在应用中逐级选择要登记的文件夹。云端目录先索引名称、路径和元数据。选中资料后点「读取正文并索引」。
+- Google 文档及幻灯片导出文本。Google 表格导出首张工作表的 TSV。PDF 缓存在本机，可查看原页。有权访问原件的人可以从阅读器打开云端链接。Google 配额、网络和权限错误会显示在界面，已有来源保留最后一次完整索引。开启自动更新时，应用运行期间约每 5 分钟核对一次云端目录。
+- 应用创建的连接配置加密保存在 Browser 下的 `drive-accounts/`，解密口令存于本机钥匙串。现有 rclone 连接使用原配置。移除本应用创建的本机登录前需先断开其来源。在 Google 账号中管理第三方授权可撤回服务端权限。
+
+## 保存可复用的判断
+
+在阅读器点击「整理为上下文」，输入你从这份资料得出的结论。可选取原文段落或手工填写摘录，应用会在当前索引正文中核对引文，再展示完整 Markdown 供预览。可以复制给 Agent，也可以保存到所选目录，例如工作区的 `records/`。文件采用 Core 的 v1 记录格式，默认为私有，受限来源继续保留受限级别，正文保留出处。云端记录含文件 ID、链接和索引时的版本依据，读取过正文的记录附带快照哈希。接收人仍需自己的 Google 权限打开原件。已保存的结论对应当时核对的材料。
+
 ## 支持范围
 
-| 能力       | 首版行为                                                                                                                                                 |
+| 能力       | 行为                                                                                                                                                     |
 | ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 目录范围   | 索引 Markdown、TXT、PDF，以及 ContextLand 工作区的来源清单和实体。跳过隐藏路径、符号链接、嵌套工作区、原件存储和常见构建目录。自定义排除项按目录名匹配。 |
 | 搜索       | 单、双字符做字面子串查找，较长词走 SQLite FTS5 trigram。支持中文、引号、标点和 Unicode 规范化。每页 80 项，可继续载入。                                  |
@@ -27,7 +38,7 @@
 
 ## 从源码构建
 
-在仓库根目录使用 Node 24、仓库声明的 pnpm 以及安装了 Swift 编译器的 macOS。交付包已内置 Node 和 PDF 提取工具。此构建脚本使用本机 Node 的架构，并以 macOS 14 为部署目标。
+在仓库根目录使用 Node 24、仓库声明的 pnpm 以及安装了 Swift 编译器的 macOS。构建机还需 rclone v1.75.2，可在 PATH 中提供或用 `CONTEXTLAND_RCLONE` 指定。交付包已内置 Node、rclone、Drive 文件状态与钥匙串工具、PDF 提取工具。此构建脚本使用本机 Node 的架构，并以 macOS 14 为部署目标。
 
 ```sh
 pnpm install --frozen-lockfile
@@ -43,6 +54,7 @@ open apps/macos/dist/ContextLand.app
 pnpm check
 node scripts/smoke.mjs
 node apps/macos/Tools/package-smoke.mjs apps/macos/dist/ContextLand.app 10000
+node apps/macos/Tools/drive-package-smoke.mjs apps/macos/dist/ContextLand.app
 ```
 
 包级测试以独立临时目录和系统 PATH 运行随包可执行程序，验证 PDF 文本层、原件哈希、单字和长词搜索、索引复用、离线和重启。参数是生成的虚构文件数。桌面测试写入隔离目录可设置 `CONTEXTLAND_MAC_HOME`。
@@ -62,5 +74,7 @@ swift apps/macos/Tools/window-smoke.swift apps/macos/dist/ContextLand.app
 | `../../packages/core/src/`        | 工作区格式、记录解析、原件验证和存储映射                      |
 | `Tools/`、`build.mjs`             | PDF 文本提取、品牌图标、虚构示例、打包与包级测试              |
 | `../../tests/mac-browser.test.ts` | 来源隔离、原件保护、缓存恢复、中文检索和监听回归              |
+
+Drive 包级测试在本机模拟 Drive API、Google 授权响应和钥匙串口令，使用应用内置的真实 rclone 与 PDF 工具。在 macOS 上把已编译的 window-smoke 测试程序和截图目录作为两个额外参数传入，可同时验收云端目录选择和正文读取的原生窗口流程。
 
 产品设计、实现次序、计划复核及后续阶段详见 [设计与计划复核](DESIGN.md)。

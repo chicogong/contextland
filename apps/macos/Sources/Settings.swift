@@ -39,7 +39,7 @@ struct SettingsSheet: View {
       Divider()
       LabeledContent("来源名称") { TextField("名称", text: $form.name).frame(width: 255) }
       LabeledContent("管理模式") { Label("只读引用", systemImage: "eye") }
-      Toggle("检测文件变化并自动更新", isOn: $form.auto)
+      Toggle(source.isCloud ? "每 5 分钟检查云端变更" : "检测文件变化并自动更新", isOn: $form.auto)
       VStack(alignment: .leading, spacing: 5) {
         Text("排除目录名")
         TextField("例如：草稿，旧版", text: $form.exclusions)

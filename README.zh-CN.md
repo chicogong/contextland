@@ -8,7 +8,7 @@
 
 ## Mac 客户端
 
-在原生三栏窗口中浏览已有文件夹、Git 工作树和 ContextLand 工作区。在 macOS 上从源码运行 `pnpm mac:build` 可生成独立应用。[使用与构建说明](apps/macos/README.md)
+Mac 客户端可以浏览 Google Drive、本机文件夹、Git 工作树和 ContextLand 工作区。左栏「连接 Google Drive」可选择桌面同步目录，或登录云端账号并选择文件夹。阅读原文后，用「整理为上下文」将判断、逐字摘录、原件链接和版本依据一起保存为可复用的 Markdown 记录。可在 macOS 上用 `pnpm mac:build` 构建独立应用。[使用与构建说明](apps/macos/README.md)
 
 ## 建立知识库
 

@@ -2,6 +2,8 @@ import { existsSync, renameSync } from "node:fs";
 import { lstat } from "node:fs/promises";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { desktopFiles, placeholder } from "./desktop-files.js";
+import { webLink } from "./drive-types.js";
 import type { LibrarySource } from "./preferences.js";
 import { type Content, inspect, rootIdentity, walk } from "./scanner.js";
 
@@ -28,6 +30,13 @@ function connect(file: string) {
   const db = new DatabaseSync(file);
   try {
     db.exec(`PRAGMA journal_mode=WAL; PRAGMA busy_timeout=3000;${schema}`);
+    if (
+      !db
+        .prepare("PRAGMA table_info(changes)")
+        .all()
+        .some((c) => c.name === "doc_key")
+    )
+      db.exec("ALTER TABLE changes ADD COLUMN doc_key TEXT");
     return db;
   } catch (error) {
     db.close();
@@ -56,7 +65,7 @@ const flatten = (s: string) =>
     .replace(/^[#>\s*-]+/gm, "")
     .replace(/\s+/g, " ")
     .trim();
-function fields(content: Content, rel: string, local: string[]) {
+export function fields(content: Content, rel: string, local: string[]) {
   const { title, kind, body, intrinsic, meta, warning } = content;
   const tags = combine(intrinsic, local);
   const metaText = Object.values(meta).flat().join(" ");
@@ -85,7 +94,7 @@ export function retag(db: DatabaseSync, source: LibrarySource, id: number) {
     meta: JSON.parse(String(row.meta)),
     warning: String(row.warning),
   };
-  const values = fields(content, rel, source.labels[rel] || []);
+  const values = fields(content, content.meta.drivePath ?? rel, source.labels[rel] || []);
   db.prepare("UPDATE docs SET tags=?,terms=? WHERE id=?").run(values[5], values[8], id);
 }
 export function forget(db: DatabaseSync, sid: string) {
@@ -129,11 +138,21 @@ export async function scan(
     const identity = await rootIdentity(source);
     if (previous?.identity && previous.identity !== identity)
       throw new Error("原路径已指向其他文件夹。请核对后作为新来源添加。");
-    const paths = targeted ? touched : walk(source);
+    let paths: Iterable<string> | AsyncIterable<string> = targeted ? touched : walk(source);
+    let facts: Awaited<ReturnType<typeof desktopFiles>> | undefined;
+    if (source.provider === "drive-desktop") {
+      const selected: string[] = [];
+      for await (const rel of paths) selected.push(rel);
+      paths = selected;
+      facts = await desktopFiles(source.root, selected, pdfTool);
+    }
     for await (const rel of paths) {
       const s = await lstat(join(source.root, rel), { bigint: true });
       if (!s.isFile()) continue;
-      const stamp = [s.dev, s.ino, s.size, s.mtimeNs, s.ctimeNs].join(":");
+      const fact = facts?.get(rel);
+      const stamp =
+        (fact ? `drive:${String(fact.onlineOnly)}:${fact.driveID || ""}:` : "") +
+        [s.dev, s.ino, s.size, s.mtimeNs, s.ctimeNs].join(":");
       const before = remaining.get(rel);
       remaining.delete(rel);
       if (stamp === before) {
@@ -141,7 +160,31 @@ export async function scan(
         continue;
       }
       const bytes = Number(s.size);
-      const content = await inspect(source, rel, bytes, pdfTool);
+      const content = fact?.onlineOnly
+        ? placeholder(rel)
+        : await inspect(source, rel, bytes, pdfTool);
+      if (fact) {
+        if (fact.onlineOnly && before) {
+          const cached = db
+            .prepare(
+              "SELECT title,body,kind,intrinsic,meta FROM docs WHERE sid=? AND rel=? AND modified=? AND bytes=?",
+            )
+            .get(sid, rel, Number(s.mtimeMs) / 1000, bytes);
+          if (cached)
+            Object.assign(content, {
+              title: String(cached.title),
+              body: String(cached.body),
+              kind: String(cached.kind),
+              intrinsic: JSON.parse(String(cached.intrinsic)),
+              meta: JSON.parse(String(cached.meta)),
+            });
+        }
+        content.meta.onlineOnly = fact.onlineOnly;
+        if (fact.driveID && !content.meta.driveID) {
+          content.meta.driveID = fact.driveID;
+          content.meta.webURL = webLink(fact.driveID);
+        }
+      }
       write.run(
         sid,
         rel,

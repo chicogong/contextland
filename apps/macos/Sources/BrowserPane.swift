@@ -226,7 +226,7 @@ struct BrowserPane: View {
           Divider()
           Text("来源信息").font(.headline)
           VStack(alignment: .leading, spacing: 6) {
-            Text("本机路径").font(.caption).foregroundStyle(.secondary)
+            Text(s.isCloud ? "云端位置" : "本机路径").font(.caption).foregroundStyle(.secondary)
             Text(s.root).font(.callout).textSelection(.enabled)
           }
           Label(s.auto ? "自动更新已开启" : "手动刷新", systemImage: "arrow.triangle.2.circlepath")

@@ -1,0 +1,311 @@
+import { randomUUID } from "node:crypto";
+import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { DriveAccess } from "../apps/macos/bridge/drive-client.js";
+import {
+  type Account,
+  desktopMounts,
+  driveFormat,
+  folderMime,
+  pointer,
+  type RemoteFile,
+} from "../apps/macos/bridge/drive-types.js";
+import { BrowserService } from "../apps/macos/bridge/service.js";
+import { parseEntry } from "../packages/core/src/catalog.js";
+
+const account = { name: "FictionalTides", managed: false };
+const cloud = { account, rootId: "root", folder: "station", parent: "root" };
+const mime = "application/vnd.google-apps.";
+function file(id: string, name: string, kind: string, parent = "station"): RemoteFile {
+  return {
+    id,
+    name,
+    mimeType: kind,
+    parents: [parent],
+    modifiedTime: "2026-01-05T00:00:00Z",
+    version: "1",
+  };
+}
+class FixtureDrive implements DriveAccess {
+  docs = [
+    file("station", "虚构观测站", folderMime, "root"),
+    file("elsewhere", "别馆", folderMime, "root"),
+    file("north", "北堤", folderMime),
+    file("one", "交接约定", `${mime}document`),
+    file("two", "交接约定", `${mime}document`, "north"),
+    file("sheet", "读数", `${mime}spreadsheet`),
+    file("slides", "演示", `${mime}presentation`),
+    file("image", "示意.png", "image/png"),
+    file("outside", "别馆私藏", `${mime}document`, "elsewhere"),
+  ];
+  reads: string[] = [];
+  error = "";
+  afterFetch?: () => void;
+  async accounts() {
+    return [account];
+  }
+  async root() {
+    return "root";
+  }
+  async signIn() {
+    return account;
+  }
+  cancel() {}
+  async forget() {}
+  async children(_a: Account, parents: string[], onlyFolders = false) {
+    if (this.error) throw Error(this.error);
+    return this.docs
+      .filter(
+        (f) =>
+          parents.some((p) => f.parents?.includes(p)) &&
+          (!onlyFolders || f.mimeType === folderMime),
+      )
+      .map((f) => ({ ...f }));
+  }
+  folders(a: Account, p: string) {
+    return this.children(a, [p], true);
+  }
+  async fetch(_a: Account, f: RemoteFile, dest: string, fmt: string) {
+    this.reads.push(`${f.id}.${fmt}`);
+    await writeFile(dest, f.id === "sheet" ? "潮标\t观测值" : "潮标采用北堤基准。");
+    this.afterFetch?.();
+  }
+}
+interface Row {
+  id: number;
+  sid: string;
+  rel: string;
+  title: string;
+  tags: string[];
+  kind: string;
+}
+interface Full {
+  item: Row;
+  meta: { driveID: string; webURL?: string; contentLoaded?: boolean; onlineOnly?: boolean };
+  stamp: string;
+  body: string;
+  warning?: string;
+  file?: string;
+}
+let base: string, home: string, service: BrowserService, drive: FixtureDrive;
+const list = async (p: Record<string, unknown> = {}) =>
+  ((await service.call("list", p)) as { rows: Row[] }).rows;
+const detail = async (id: number) => (await service.call("detail", { id })) as Full;
+const add = async () => (await service.call("drive-add", { cloud, name: "观测资料" })) as string;
+const read = (id: number) => service.call("drive-read", { id });
+const refresh = (sid: string) => service.call("refresh", { sid });
+const note = (d: Full, excerpt = "") => ({
+  id: d.item.id,
+  sourceID: d.item.sid,
+  stamp: d.stamp,
+  recordID: randomUUID(),
+  title: "交接依据",
+  conclusion: "下次观测沿用北堤基准。",
+  excerpt,
+});
+beforeEach(async () => {
+  base = await realpath(await mkdtemp(join(tmpdir(), "land-drive-")));
+  home = join(base, "state");
+  vi.stubEnv("CONTEXTLAND_HOME", join(base, "registry"));
+  vi.stubEnv("HOME", base);
+  drive = new FixtureDrive();
+  service = await BrowserService.open(home, join(base, "pdf-text"), () => {}, drive);
+});
+afterEach(async () => {
+  await service.close();
+  vi.unstubAllEnvs();
+  await rm(base, { force: true, recursive: true });
+});
+describe("Google Drive and portable context", () => {
+  it("connects a chosen subtree once, preserves duplicate names, and fetches no body on discovery", async () => {
+    const sid = await add();
+    expect(await add()).toBe(sid);
+    expect(await service.call("drive-folders", { account, parent: "root" })).toHaveLength(2);
+    const rows = await list({ sid });
+    expect(rows).toHaveLength(5);
+    expect(rows.map((r) => r.rel)).toContain("北堤/交接约定");
+    expect((await list({ folder: "北堤" })).map((r) => r.rel)).toEqual(["北堤/交接约定"]);
+    expect(await list({ query: "北堤基准" })).toEqual([]);
+    expect(drive.reads).toEqual([]);
+    expect(await service.call("library")).toMatchObject([
+      { kind: "drive", provider: "drive-cloud", count: 5 },
+    ]);
+    await expect(read(rows.filter((r) => r.kind === "drivefile")[0].id)).rejects.toThrow("格式");
+  });
+  it.each([
+    ["gdoc", "one.txt"],
+    ["gsheet", "sheet.tsv"],
+    ["gslides", "slides.txt"],
+  ])("indexes %s only on demand", async (kind, expected) => {
+    await add();
+    const row = (await list({ kind })).filter((r) => !r.rel.includes("/"))[0];
+    await read(row.id);
+    expect(drive.reads).toEqual([expected]);
+    expect(await list({ query: "潮标" })).toHaveLength(1);
+    const d = await detail(row.id);
+    expect(d.meta.contentLoaded).toBe(true);
+    if (kind === "gsheet")
+      expect(d.item).toMatchObject({ warning: expect.stringContaining("首张工作表") });
+  });
+  it("exports a Core record with a verified quote, original URL and content hash", async () => {
+    await add();
+    const row = (await list({ kind: "gdoc" }))[0];
+    await read(row.id);
+    const d = await detail(row.id);
+    await service.call("tags", { id: row.id, tags: ["已核对"] });
+    const args = note(d, "潮标采用北堤基准。");
+    const md = (await service.call("context-note", args)) as string;
+    expect(parseEntry("records/evidence.md", md)).toMatchObject({
+      kind: "record",
+      meta: { sensitivity: "private", tags: ["已核对"], title: "交接依据" },
+    });
+    for (const s of [
+      "> 潮标采用北堤基准。",
+      d.meta.driveID,
+      d.meta.webURL,
+      "2026-01-05",
+      "SHA-256",
+    ])
+      expect(md).toContain(s);
+    await expect(
+      service.call("context-note", { ...args, excerpt: "此句不是原文" }),
+    ).rejects.toThrow("逐字");
+    await expect(service.call("context-note", { ...args, stamp: "older" })).rejects.toThrow("版本");
+    await expect(service.call("context-note", { ...args, sourceID: "other" })).rejects.toThrow();
+  });
+  it("preserves ID, tags and cache across a rename, and drops obsolete contents on revision", async () => {
+    const sid = await add();
+    const row = (await list({ folder: "北堤" }))[0];
+    await read(row.id);
+    await service.call("tags", { id: row.id, tags: ["留存"] });
+    const src = drive.docs.filter((f) => f.id === "two")[0];
+    src.name = "新约定";
+    await refresh(sid);
+    expect(await list({ tag: "留存" })).toMatchObject([{ id: row.id, rel: "北堤/新约定" }]);
+    expect(await list({ query: "北堤基准" })).toHaveLength(1);
+    const old = note(await detail(row.id));
+    src.version = "2";
+    await refresh(sid);
+    expect(await list({ query: "北堤基准" })).toHaveLength(0);
+    await expect(service.call("context-note", old)).rejects.toThrow("版本");
+    expect(await service.call("changes", { sid })).toEqual(
+      expect.arrayContaining([expect.objectContaining({ doc: row.id, rel: "北堤/新约定" })]),
+    );
+  });
+  it("discards a preview if its version changes during export", async () => {
+    await add();
+    const row = (await list({ folder: "北堤" }))[0];
+    drive.afterFetch = () => {
+      drive.docs.filter((f) => f.id === "two")[0].version = "2";
+    };
+    await expect(read(row.id)).rejects.toThrow("已变动");
+    expect((await detail(row.id)).body).toBe("");
+  });
+  it("keeps last successful data through quota, restart, loss of folder access, and recovery", async () => {
+    const sid = await add();
+    const row = (await list({ kind: "gdoc" }))[0];
+    await read(row.id);
+    drive.error = "Google Drive 配额暂时受限";
+    expect(await refresh(sid)).toMatchObject({ error: drive.error });
+    await service.close();
+    service = await BrowserService.open(home, join(base, "pdf-text"), () => {}, drive);
+    expect(await list({ query: "北堤基准" })).toMatchObject([{ id: row.id }]);
+    expect((await detail(row.id)).meta.webURL).toContain("https://drive.google.com/");
+    drive.error = "";
+    const [folder] = drive.docs.splice(0, 1);
+    expect(await refresh(sid)).toMatchObject({ error: expect.stringContaining("访问权限") });
+    drive.docs.push(folder);
+    expect(await refresh(sid)).toMatchObject({ error: "", reused: 5 });
+  });
+  it("rolls back a failed new source and removes local cache on disconnect", async () => {
+    drive.error = "离线";
+    await expect(add()).rejects.toThrow("离线");
+    expect(await service.call("library")).toEqual([]);
+    drive.error = "";
+    const sid = await add();
+    await service.call("remove", { sid });
+    expect(await list()).toEqual([]);
+    expect(drive.docs).toHaveLength(9);
+  });
+  it("promotes an existing v0.1 mounted folder, preserves tags and skips online-only file contents", async () => {
+    const mount = join(base, "Library/CloudStorage/GoogleDrive-Example");
+    await mkdir(mount, { recursive: true });
+    const stable = join(mount, "offline.txt");
+    await writeFile(stable, "正文不应被读取");
+    await writeFile(
+      join(mount, "原稿.gdoc"),
+      JSON.stringify({ url: "https://docs.google.com/document/d/FictionalABC/edit" }),
+    );
+    await writeFile(
+      join(base, "contextland-drive-key"),
+      '#!/usr/bin/env node\nlet b="";process.stdin.on("data",d=>b+=d).on("end",()=>console.log(JSON.stringify(JSON.parse(b).map(p=>({onlineOnly:p.endsWith("offline.txt")})))));\n',
+      { mode: 0o700 },
+    );
+    await writeFile(join(mount, "手绘图.psd"), "binary fixture");
+    const sid = "fictional-legacy";
+    await service.close();
+    await writeFile(
+      join(home, "library.json"),
+      JSON.stringify({
+        version: 1,
+        sources: [
+          {
+            id: sid,
+            root: mount,
+            name: "已有来源",
+            kind: "folder",
+            auto: false,
+            excludes: [],
+            labels: { "原稿.gdoc": ["旧标签"] },
+          },
+        ],
+      }),
+    );
+    service = await BrowserService.open(home, join(base, "pdf-text"), () => {}, drive);
+    expect(await desktopMounts(base)).toHaveLength(1);
+    expect(await refresh(sid)).toMatchObject({ error: "" });
+    expect(await service.call("library")).toMatchObject([
+      { id: sid, provider: "drive-desktop", count: 3 },
+    ]);
+    expect(await list({ kind: "drivefile" })).toMatchObject([{ title: "手绘图.psd" }]);
+    const row = (await list({ tag: "旧标签" }))[0];
+    expect((await detail(row.id)).meta).toMatchObject({
+      driveID: "FictionalABC",
+      webURL: "https://docs.google.com/document/d/FictionalABC/edit",
+    });
+    expect(await list({ query: "正文不应被读取" })).toEqual([]);
+    expect((await detail((await list({ kind: "text" }))[0].id)).meta.onlineOnly).toBe(true);
+  });
+  it("retains the restricted sensitivity of a source record in the exported note", async () => {
+    const dir = join(base, "restricted-fixture");
+    await mkdir(dir);
+    await writeFile(
+      join(dir, "brief.md"),
+      "---\nschema_version: 1\nid: rec_fictional\ntype: note\ntitle: 复核备忘\ntags: []\nstatus: active\nsensitivity: restricted\ncreated_at: 2026-01-05\nupdated_at: 2026-01-05\nsources: []\n---\n\n虚构结论。",
+    );
+    const sid = await service.call("add", { path: dir });
+    const d = await detail((await list({ sid }))[0].id);
+    const md = (await service.call("context-note", note(d))) as string;
+    expect(parseEntry("records/derived.md", md)).toMatchObject({
+      kind: "record",
+      meta: { sensitivity: "restricted" },
+    });
+  });
+  it("treats a Drive shortcut named like a PDF as metadata", () => {
+    expect(
+      driveFormat({ name: "private.pdf", mimeType: "application/vnd.google-apps.shortcut" }),
+    ).toEqual({ kind: "drivefile", extension: "" });
+  });
+  it("only cites supported Google URLs and valid IDs in desktop shortcuts", () => {
+    expect(
+      pointer('{"url":"https://docs.google.com.untrusted.invalid/d/X/edit"}').webURL,
+    ).toBeUndefined();
+    expect(pointer('{"url":"file:///tmp/X"}').webURL).toBeUndefined();
+    expect(
+      pointer('{"url":"https://docs.google.com@invalid.test/x","doc_id":"GoodID"}').webURL,
+    ).toBe("https://drive.google.com/open?id=GoodID");
+    expect(pointer("garbled")).toEqual({});
+  });
+});
